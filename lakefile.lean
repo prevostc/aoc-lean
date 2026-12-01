@@ -23,7 +23,7 @@ lean_lib Aoc where
 /-- The day to run, e.g. `Aoc.Y2026.Day01`. Each day gets its own executable,
 which only imports that day. The `aoc` command runs this for you:
 `lake -R -K day=Aoc.Y2026.Day01 exe day INPUT` (`-R` makes Lake pick up the new `-K`). -/
-def dayModule : String := (get_config? day).getD "Aoc.Util"
+def dayModule : String := (get_config? day).getD "Aoc.Lib.Util"
 
 lean_exe day where
   root := dayModule.toName

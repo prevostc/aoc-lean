@@ -7,32 +7,41 @@ usage() {
   cat <<EOF
 ${B}aoc${R} — Advent of Code in Lean
 
-${B}usage:${R} aoc <command> [DAY] [options]
+${B}usage:${R} aoc <command> [SELECTION...] [options]
+
+${B}selection:${R} which days and parts (several may be given: aoc run 3 5.2)
+  5                    day 5, both parts
+  5.2                  day 5, part 2 only
+  (nothing)            every day (of --year if given, else of every year)
+  A day without --year is in the latest year that has days (else this event's year).
 
 ${B}commands:${R}
-  new [DAY]            scaffold Aoc/Y<year>/Day<DD>.lean, fetch its input and its examples
-                       (default DAY: today's puzzle, in December)
-  fetch [DAY]          download the input to inputs/<year>/<DD>.txt
-  examples [DAY]       extract the puzzle's examples into tests (inputs/<year>/<DD>.tests);
+  new [SEL]            scaffold Aoc/Y<year>/Day<DD>/Solution.lean, fetch its input and its examples
+                       (nothing: today's puzzle, in December)
+  fetch [SEL]          download the inputs to inputs/<year>/<DD>.txt
+  examples [SEL]       extract the puzzle's examples into tests (inputs/<year>/<DD>.tests);
                        part 2's are added once part 1 is solved
-  test [DAY]           run the example tests
-  run [DAY]            run the example tests, then both parts on the input, with timings
-  bench [DAY]          native optimized build (-O3 -march=native), benchmark on the input
-  check [DAY]          build DAY, or every day (one broken day doesn't stop the rest)
-  submit PART [DAY]    run DAY and submit that part's answer, if the tests pass (asks first)
-  open [DAY]           open the puzzle page in a browser
-  list                 every day with its input and stars
+  test [SEL]           run the example tests
+  run [SEL]            run the example tests, then the parts on the input, with timings
+  bench [SEL]          native optimized build (-O3 -march=native), benchmark on the input
+  check [SEL]          build the days and list the theorems of their Spec.lean, each one
+                       ✓ when its proof holds (no \`sorry\`): ok/ko per day; with a part,
+                       only the theorems about it (one broken day doesn't stop the rest)
+  submit [SEL]         run the solution and submit the answers of the parts not solved yet,
+                       if the tests pass (asks before each answer)
+  open [SEL]           open the puzzle pages in a browser
+  list [SEL]           the days with their input, tests and stars
   help                 this message
+  new, fetch, examples and list work on whole days: 5.2 means day 5 there.
 
 ${B}options:${R}
   -y, --year YEAR      puzzle year
-  -i, --input FILE     (run) use another input file
-  -a, --answer ANSWER  (submit) submit this instead of running the solution
+  -i, --input FILE     (run, one day) use another input file
+  -a, --answer ANSWER  (submit, one DAY.PART) submit this instead of running the solution
       --yes            (submit) don't ask for confirmation
   -n, --runs N         (bench) exactly N runs per part (default: as many as fit in 2 s)
       --force          (examples) regenerate every test, not only the missing ones
 
-Without DAY, commands use the last day \`aoc new\` set up.
 Session cookie: \$AOC_SESSION or ~/.adventofcode.session.
 User-Agent sent to adventofcode.com: \$AOC_USER_AGENT.
 EOF
@@ -78,27 +87,31 @@ aoc_curl() { curl -sS --fail-with-body --cookie "session=$AOC_SESSION" -A "$UA" 
 # Puzzles unlock at midnight US Eastern time.
 est_date() { TZ=America/New_York date "+$1"; }
 
-# The day commands use when not given one: the last one `aoc new` made (if it still
-# exists and is in the requested year), else the last day file -> "YEAR DAY", or empty.
-CURRENT=.lake/aoc-current
-latest_day() {
-  local f cur
-  if [ -s "$CURRENT" ]; then
-    cur=$(cat "$CURRENT")
-    if [ -f "Aoc/Y${cur% *}/Day$(printf %02d "${cur#* }").lean" ] \
-        && { [ -z "${1:-}" ] || [ "${cur% *}" = "$1" ]; }; then
-      echo "$cur"; return 0
-    fi
-  fi
-  f=$(find Aoc -path "Aoc/Y${1:-*}/Day*.lean" 2>/dev/null | sort | tail -1)
-  [ -n "$f" ] || return 0
-  f=${f#Aoc/Y}; f=${f%.lean}
-  echo "${f%%/*} $((10#${f##*Day}))"
+# The year of the current (or last) event.
+event_year() {
+  local y; y=$(est_date %Y)
+  if [ "$(est_date %m)" = 12 ]; then echo "$y"; else echo $((y - 1)); fi
 }
 
-# Parses the command line into P1 P2 (positionals) and OPT_* (options).
+# Every day that has a solution, of --year or of every year, as "YEAR DAY" lines.
+all_days() {
+  local f
+  for f in $(find Aoc -path "Aoc/Y${OPT_YEAR:-*}/Day*/Solution.lean" 2>/dev/null | sort); do
+    f=${f#Aoc/Y}; f=${f%/Solution.lean}
+    echo "${f%%/*} $((10#${f##*Day}))"
+  done
+}
+
+# The year of a day given without --year: the latest year that has days, else this event's.
+default_year() {
+  if [ -n "$OPT_YEAR" ]; then echo "$OPT_YEAR"; return; fi
+  local y; y=$(all_days | tail -1)
+  if [ -n "$y" ]; then echo "${y%% *}"; else event_year; fi
+}
+
+# Parses the command line into SELS (the selections) and OPT_* (options).
 parse_args() {
-  NPOS=0 P1= P2= OPT_YEAR= OPT_INPUT= OPT_ANSWER= OPT_YES= OPT_RUNS= OPT_FORCE=
+  SELS=() OPT_YEAR= OPT_INPUT= OPT_ANSWER= OPT_YES= OPT_RUNS= OPT_FORCE=
   while [ $# -gt 0 ]; do
     case $1 in
       -y|--year)   [ $# -ge 2 ] || die "$1 needs a value"; OPT_YEAR=$2; shift 2 ;;
@@ -110,56 +123,98 @@ parse_args() {
       -h|--help)   usage; exit 0 ;;
       -*)          die "unknown option: $1" ;;
       *)
-        NPOS=$((NPOS + 1))
-        case $NPOS in 1) P1=$1 ;; 2) P2=$1 ;; *) die "too many arguments" ;; esac
-        shift ;;
+        [[ $1 =~ ^0*([0-9]{1,2})(\.([12]))?$ ]] \
+          && [ "${BASH_REMATCH[1]}" -ge 1 ] && [ "${BASH_REMATCH[1]}" -le 25 ] \
+          || die "bad selection: $1 (DAY or DAY.PART, e.g. 5 or 5.2)"
+        SELS+=("$1"); shift ;;
     esac
   done
   [ -z "$OPT_YEAR" ] || [[ $OPT_YEAR =~ ^20[0-9]{2}$ ]] || die "bad year: $OPT_YEAR"
   [ -z "$OPT_RUNS" ] || [[ $OPT_RUNS =~ ^[1-9][0-9]*$ ]] || die "bad run count: $OPT_RUNS"
+  return 0
 }
 
-# resolve_day [DAY] -> sets YEAR DAY DD. Defaults to the latest created day.
-resolve_day() {
-  local d=${1:-} latest
-  if [ -n "$d" ]; then
-    [[ $d =~ ^[0-9]+$ ]] && [ $((10#$d)) -ge 1 ] && [ $((10#$d)) -le 25 ] || die "bad day: $d"
-    DAY=$((10#$d))
-    if [ -n "$OPT_YEAR" ]; then YEAR=$OPT_YEAR
-    else
-      latest=$(latest_day)
-      YEAR=${latest%% *}; YEAR=${YEAR:-$(est_date %Y)}
-    fi
+# Turns SELS into TARGETS, "YEAR DAY PART" each (PART empty: both parts).
+# EXPLICIT=1 when days were named: a day that can't be done is then an error, where
+# with every day selected it is just skipped (no tests yet, no input yet...).
+expand_targets() {
+  local s y d p
+  TARGETS=()
+  if [ ${#SELS[@]} -eq 0 ]; then
+    EXPLICIT=
+    while read -r y d; do TARGETS+=("$y $d "); done < <(all_days)
+    [ ${#TARGETS[@]} -gt 0 ] || die "no day${OPT_YEAR:+ in $OPT_YEAR} yet: run 'aoc new'"
   else
-    latest=$(latest_day "$OPT_YEAR")
-    [ -n "$latest" ] || die "no day created${OPT_YEAR:+ for $OPT_YEAR} yet: run 'aoc new'"
-    YEAR=${latest%% *} DAY=${latest##* }
+    EXPLICIT=1
+    y=$(default_year)
+    for s in "${SELS[@]}"; do
+      d=${s%%.*} p=
+      if [[ $s == *.* ]]; then p=${s#*.}; fi
+      TARGETS+=("$y $((10#$d)) $p")
+    done
   fi
+}
+
+# Sets YEAR DAY DD PART from a target.
+set_target() {
+  read -r YEAR DAY PART <<<"$1" || true
   DD=$(printf %02d "$DAY")
 }
+
+# for_each FUNC: runs FUNC on every target, each in a subshell so that a failing day
+# (`die`) never stops the others. Fails if one did.
+# SPACED=1: blank line between days. WHOLE_DAYS=1: ignore the parts.
+for_each() {
+  local t i=0 rc failed=0 n=${#TARGETS[@]}
+  for t in "${TARGETS[@]}"; do
+    set_target "$t"
+    [ "${WHOLE_DAYS:-}" != 1 ] || PART=
+    if [ "${SPACED:-}" = 1 ] && [ $i -gt 0 ]; then echo; fi
+    i=$((i + 1))
+    # Not `( ... ) || ...`: that would turn off `set -e` inside the subshell.
+    set +e; ( set -e; "$1" ); rc=$?; set -e
+    [ $rc = 0 ] || failed=$((failed + 1))
+  done
+  if [ $n -gt 1 ] && [ $failed -gt 0 ]; then
+    echo; echo "${RED}$failed of $n failed${R}" >&2
+  fi
+  [ $failed = 0 ]
+}
+
+# A day (or part) that can't be done: an error when named, else skipped quietly.
+skip() {
+  if [ -n "$EXPLICIT" ]; then die "$(label): $*"; fi
+  info "$(label): skipped, $*"
+  exit 0
+}
+
+label() { echo "$YEAR day $DAY${PART:+ part $PART}"; }
 
 input_path() { echo "inputs/$YEAR/$DD.txt"; }
 tests_path() { echo "inputs/$YEAR/$DD.tests"; }
 log_path() { echo "inputs/$YEAR/$DD.submissions"; }
-day_module() { echo "Aoc.Y$YEAR.Day$DD"; }
+day_module() { echo "Aoc.Y$YEAR.Day$DD.Solution"; }
+part_args() { [ -z "$PART" ] || echo "--part $PART"; }
 
 need_day_file() {
-  [ -f "Aoc/Y$YEAR/Day$DD.lean" ] || die "no Aoc/Y$YEAR/Day$DD.lean: run 'aoc new $DAY --year $YEAR'"
+  [ -f "Aoc/Y$YEAR/Day$DD/Solution.lean" ] \
+    || skip "no Aoc/Y$YEAR/Day$DD/Solution.lean (run: aoc new $DAY --year $YEAR)"
 }
 need_input() {
-  [ -e "$1" ] || die "missing input $1 (run: aoc fetch $DAY --year $YEAR)"
+  [ -e "$1" ] || skip "missing input $1 (run: aoc fetch $DAY --year $YEAR)"
 }
 
-# Builds only this day's executable (it imports nothing but Aoc.Util) and runs it.
+# Builds only this day's executable (it imports nothing but Aoc.Lib) and runs it.
 # -R: reconfigure, so that Lake picks up the new -K options.
-lake_day() { lake -q -R -K "day=$(day_module)" exe day "$@"; }
+# shellcheck disable=SC2046
+lake_day() { lake -q -R -K "day=$(day_module)" exe day $(part_args) "$@"; }
 
-# Runs the example tests (when there are some) then both parts on an input file.
+# Runs the example tests (when there are some) then the selected parts on an input file.
 run_day() {
   local input=$1 tests
   need_day_file; need_input "$input"
   tests=$(tests_path)
-  echo "${B}== $YEAR day $DAY ==${R}"
+  echo "${B}== $(label) ==${R}"
   if [ -f "$tests" ]; then lake_day --tests "$tests" "$input"; else lake_day "$input"; fi
 }
 
@@ -167,23 +222,29 @@ run_day() {
 
 cmd_new() {
   parse_args "$@"
-  if [ -z "$P1" ]; then
-    [ "$(est_date %m)" = 12 ] || die "not December: give a DAY (and --year)"
-    P1=$(est_date %d)
+  if [ ${#SELS[@]} -eq 0 ]; then
+    [ "$(est_date %m)" = 12 ] && [ $((10#$(est_date %d))) -le 25 ] \
+      || die "no puzzle today: give a DAY (and --year)"
+    SELS=("$(est_date %d)")
     OPT_YEAR=${OPT_YEAR:-$(est_date %Y)}
   fi
-  OPT_YEAR=${OPT_YEAR:-$(est_date %Y)}
-  resolve_day "$P1"
-  local file=Aoc/Y$YEAR/Day$DD.lean
+  OPT_YEAR=${OPT_YEAR:-$(event_year)}
+  expand_targets
+  WHOLE_DAYS=1 SPACED=1 for_each do_new
+}
+
+do_new() {
+  local file=Aoc/Y$YEAR/Day$DD/Solution.lean
   if [ -e "$file" ]; then
     info "$file already exists"
   else
     mkdir -p "$(dirname "$file")"
     cat > "$file" <<LEAN
-import Aoc.Util
+import Aoc.Lib.Util
+import Aoc.Lib.Runner
 
 /-! https://adventofcode.com/$YEAR/day/$DAY
-Examples: inputs/$YEAR/$DD.tests (generated by \`aoc new\`, run with \`aoc test\`). -/
+Examples: inputs/$YEAR/$DD.tests (generated by \`aoc new\`, run with \`aoc test $DAY\`). -/
 
 namespace Aoc.Y$YEAR.Day$DD
 open Aoc
@@ -202,8 +263,6 @@ def main : List String → IO UInt32 := Aoc.run Aoc.Y$YEAR.Day$DD.part1 Aoc.Y$YE
 LEAN
     echo "${GRN}created${R} $file"
   fi
-  mkdir -p "$(dirname "$CURRENT")"
-  echo "$YEAR $DAY" > "$CURRENT"
   if have_session; then
     do_fetch || true
   else
@@ -225,38 +284,43 @@ do_examples() {
     echo "${RED}error:${R} could not fetch the puzzle page of $YEAR day $DAY" >&2
     return 1
   fi
+  local status=0
   python3 -I scripts/examples.py "$page" "inputs/$YEAR" "$DD" ${OPT_FORCE:+--force} \
-    | sed "s|^|${DIM}examples:${R} |"
-  local status=${PIPESTATUS[0]}
+    | sed "s|^|${DIM}examples:${R} |" || status=$?
   rm -f "$page"
   return "$status"
 }
 
-cmd_examples() { parse_args "$@"; resolve_day "$P1"; do_examples; }
+cmd_examples() {
+  parse_args "$@"; expand_targets
+  WHOLE_DAYS=1 SPACED=1 for_each day_examples
+}
+day_examples() { echo "${B}== $(label): examples ==${R}"; do_examples; }
 
-cmd_test() {
-  parse_args "$@"
-  resolve_day "$P1"
+cmd_test() { parse_args "$@"; expand_targets; SPACED=1 for_each day_test; }
+day_test() {
   need_day_file
   local tests; tests=$(tests_path)
-  [ -f "$tests" ] || die "no tests in $tests (run: aoc examples $DAY --year $YEAR)"
-  echo "${B}== $YEAR day $DAY: tests ==${R}"
+  [ -f "$tests" ] || skip "no tests in $tests (run: aoc examples $DAY --year $YEAR)"
+  echo "${B}== $(label): tests ==${R}"
   lake_day --tests "$tests"
 }
 
 cmd_bench() {
-  parse_args "$@"
-  resolve_day "$P1"
-  need_day_file
-  local input; input=$(input_path)
-  need_input "$input"
-  echo "${B}== $YEAR day $DAY: benchmark ==${R} ${DIM}(native build: -O3 -march=native)${R}"
+  parse_args "$@"; expand_targets
   local status=0
-  lake -q -R -K "day=$(day_module)" -K bench=1 exe day --bench "${OPT_RUNS:-auto}" "$input" \
-    || status=$?
+  SPACED=1 for_each day_bench || status=$?
   # Back to the normal configuration, which the editor and plain `lake build` use.
   lake -q -R env true >/dev/null 2>&1 || true
   return "$status"
+}
+day_bench() {
+  need_day_file
+  local input; input=$(input_path)
+  need_input "$input"
+  echo "${B}== $(label): benchmark ==${R} ${DIM}(native build: -O3 -march=native)${R}"
+  # shellcheck disable=SC2046
+  lake -q -R -K "day=$(day_module)" -K bench=1 exe day $(part_args) --bench "${OPT_RUNS:-auto}" "$input"
 }
 
 do_fetch() {
@@ -274,68 +338,152 @@ do_fetch() {
   echo "${GRN}wrote${R} $out ($(wc -l < "$out" | tr -d ' ') lines)"
 }
 
-cmd_fetch() { parse_args "$@"; resolve_day "$P1"; do_fetch; }
+cmd_fetch() { parse_args "$@"; expand_targets; WHOLE_DAYS=1 for_each do_fetch; }
 
 cmd_run() {
-  parse_args "$@"
-  resolve_day "$P1"
-  local input
-  input=$(input_path)
+  parse_args "$@"; expand_targets
   if [ -n "$OPT_INPUT" ]; then
-    input=$OPT_INPUT
-    [[ $input == /* ]] || input=$CALLER_PWD/$input
+    [ ${#TARGETS[@]} = 1 ] && [ -n "$EXPLICIT" ] || die "--input needs exactly one day"
+    [[ $OPT_INPUT == /* ]] || OPT_INPUT=$CALLER_PWD/$OPT_INPUT
   fi
-  run_day "$input"
+  SPACED=1 for_each day_run
+}
+day_run() { run_day "${OPT_INPUT:-$(input_path)}"; }
+
+# Builds each day and shows, theorem by theorem, which parts of its Spec.lean hold.
+cmd_check() {
+  parse_args "$@"; expand_targets
+  CHECK_TMP=$(mktemp "${TMPDIR:-/tmp}/aoc-check.XXXXXX")
+  local status=0
+  for_each day_check || status=$?
+  rm -f "$CHECK_TMP"
+  return "$status"
 }
 
-cmd_check() {
-  parse_args "$@"
-  if [ -n "$P1" ] || [ -n "$OPT_YEAR" ]; then
-    if [ -n "$P1" ]; then resolve_day "$P1"; lake -R build "$(day_module)"; return; fi
-    local mods
-    mods=$(find "Aoc/Y$OPT_YEAR" -name 'Day*.lean' 2>/dev/null | sort | sed -e 's/\.lean$//' -e 's:/:.:g')
-    [ -n "$mods" ] || die "no day for $OPT_YEAR"
-    # shellcheck disable=SC2086
-    lake -R build $mods
-  else
-    lake -R build
+# Prints the Lean errors of a build (not Lake's summary), indented.
+show_errors() {
+  awk '/^error: .*\.lean:[0-9]/ {on=1; print; next}
+       /^(error|warning|info|trace):|^Some required|^- |^✖|^⚠/ {on=0}
+       on' <<<"$1" | head -30 | sed 's/^/    /'
+}
+
+# The theorems of a Lean file: "FULL.NAME NAME" lines, following namespaces and sections.
+theorems() {
+  awk '$1 == "namespace" {stack[++n] = $2; next}
+       $1 == "section" {stack[++n] = ""; next}
+       $1 == "end" && n > 0 {n--; next}
+       $1 == "theorem" || ($1 ~ /^(private|protected)$/ && $2 == "theorem") {
+         name = ($1 == "theorem") ? $2 : $3
+         full = ""
+         for (i = 1; i <= n; i++) if (stack[i] != "") full = full stack[i] "."
+         print full name, name
+       }' "$1"
+}
+
+day_check() {
+  local spec=Aoc/Y$YEAR/Day$DD/Spec.lean mod out thms= t full ax lines= bad=0 why=
+  need_day_file
+  status_line() { printf "%-20s %s%s\n" "$(label)" "$1" "${2:+ $DIM$2$R}"; }
+  # The theorems shown: with a part, those about it (named part<P>…) and those about neither.
+  if [ -f "$spec" ]; then
+    thms=$(theorems "$spec" \
+      | if [ -n "$PART" ]; then grep -v " part$((3 - PART))" || true; else cat; fi)
   fi
+
+  if ! out=$(lake -q -R build "$(day_module)" 2>&1); then
+    status_line "${RED}ko${R}" "(the solution does not build)"
+    show_errors "$out"
+    while read -r _ t; do [ -z "$t" ] || printf "    %s✗%s %s\n" "$RED" "$R" "$t"; done <<<"$thms"
+    return 1
+  fi
+  if [ ! -f "$spec" ]; then status_line "${GRN}ok${R}" "(no Spec.lean)"; return 0; fi
+  mod=${spec%.lean}; mod=${mod//\//.}
+  local built=1
+  out=$(lake -q -R build "$mod" 2>&1) || built=
+  # A proof that builds may still lean on `sorry`: look at the axioms of each theorem.
+  # When Spec.lean has errors, check it as a plain file: the theorems without errors
+  # still come out clean (if what it imports, Proofs.lean, builds).
+  {
+    if [ -n "$built" ]; then echo "import $mod"; else cat "$spec"; echo; fi
+    while read -r full _; do [ -z "$full" ] || echo "#print axioms $full"; done <<<"$thms"
+  } >"$CHECK_TMP"
+  ax=$(lake -R env lean "$CHECK_TMP" 2>&1 || true)
+  if [ -z "$built" ]; then
+    why="(does not build)"; bad=1
+  fi
+  while read -r full t; do
+    [ -n "$full" ] || continue
+    if grep -F "'$full'" <<<"$ax" | grep -vq sorryAx; then
+      lines+=$(printf "    %s✓%s %s" "$GRN" "$R" "$t")$'\n'
+    else
+      bad=1
+      lines+=$(printf "    %s✗%s %s%s%s%s" "$RED" "$R" "$t" "$DIM" "${built:+ (sorry)}" "$R")$'\n'
+    fi
+  done <<<"$thms"
+  [ -n "$thms" ] || why=${why:-"(no theorem in Spec.lean)"}
+  if [ "$bad" = 0 ]; then status_line "${GRN}ok${R}" "$why"
+  else status_line "${RED}ko${R}" "$why"; fi
+  [ -n "$built" ] || show_errors "$out"
+  printf "%s" "$lines"
+  [ "$bad" = 0 ]
 }
 
 cmd_submit() {
-  parse_args "$@"
-  [[ $P1 == 1 || $P1 == 2 ]] || die "usage: aoc submit PART [DAY]   (PART is 1 or 2)"
-  local part=$P1 answer=$OPT_ANSWER log out prev hint resp msg verdict ok
-  resolve_day "$P2"
+  parse_args "$@"; expand_targets
+  if [ -n "$OPT_ANSWER" ]; then
+    [ ${#TARGETS[@]} = 1 ] && [[ ${TARGETS[0]} == *[12] ]] \
+      || die "--answer needs exactly one DAY.PART (e.g. aoc submit 5.2 --answer 42)"
+  fi
+  SPACED=1 for_each day_submit
+}
+
+# Submits the selected parts of a day that aren't solved yet, in order: part 2 only
+# opens once part 1 is right.
+day_submit() {
+  local log p parts=${PART:-1 2} only=$PART
+  log=$(log_path)
+  for p in $parts; do
+    if [ -f "$log" ] && awk -F'\t' -v p="$p" '$1==p && $3=="right" {f=1} END {exit !f}' "$log"; then
+      PART=$p
+      if [ -n "$only" ]; then skip "already solved"; fi
+      info "$(label): already solved"
+      continue
+    fi
+    PART=$p
+    submit_part || return 1
+  done
+}
+
+submit_part() {
+  local part=$PART answer=$OPT_ANSWER log out prev hint resp msg verdict ok
   log=$(log_path)
 
   if [ -z "$answer" ]; then
     local status=0
-    out=$(run_day "$(input_path)") || status=$?
+    need_day_file; need_input "$(input_path)"
+    out=$(run_day "$(input_path)" 2>&1) || status=$?
     echo "$out"
     [ "$status" = 0 ] || die "not submitting: the example tests or the solution failed (or pass --answer)"
     answer=$(sed -n "s/^Part $part: \(.*\)  ([^()]*)\$/\1/p" <<<"$out")
   fi
-  [ -n "$answer" ] && [ "$answer" != 0 ] || die "refusing to submit '$answer'"
+  [ -n "$answer" ] && [ "$answer" != 0 ] || skip "not submitting '$answer'"
 
   # Never resend what was already judged: wrong answers cost a growing timeout.
   if [ -f "$log" ]; then
-    prev=$(awk -F'\t' -v p="$part" '$1==p && $3=="right" {print $2}' "$log")
-    [ -z "$prev" ] || die "$YEAR day $DAY part $part is already solved: $prev"
     prev=$(awk -F'\t' -v p="$part" -v a="$answer" '$1==p && $2==a {print $3}' "$log")
-    [ -z "$prev" ] || die "'$answer' was already submitted for part $part: $prev"
+    [ -z "$prev" ] || skip "'$answer' was already submitted for part $part: $prev"
     if [[ $answer =~ ^-?[0-9]+$ ]]; then
       hint=$(awk -F'\t' -v p="$part" -v a="$answer" '
         $1==p && $3=="too high" && a+0 >= $2+0 {print "already got too high for " $2; exit}
         $1==p && $3=="too low"  && a+0 <= $2+0 {print "already got too low for " $2; exit}' "$log")
-      [ -z "$hint" ] || die "'$answer' is surely wrong: $hint"
+      [ -z "$hint" ] || skip "'$answer' is surely wrong: $hint"
     fi
   fi
 
   load_session
   if [ -z "$OPT_YES" ]; then
-    read -r -p "Submit ${B}$answer${R} for $YEAR day $DAY part $part? [y/N] " ok || true
-    [[ $ok == [yY]* ]] || { echo "not submitted"; exit 1; }
+    read -r -p "Submit ${B}$answer${R} for $(label)? [y/N] " ok || true
+    [[ $ok == [yY]* ]] || die "not submitted"
   fi
 
   resp=$(aoc_curl --data-urlencode "level=$part" --data-urlencode "answer=$answer" \
@@ -371,35 +519,32 @@ cmd_submit() {
   [ "$verdict" = right ]
 }
 
-cmd_open() {
-  parse_args "$@"
-  resolve_day "$P1"
-  local url="https://adventofcode.com/$YEAR/day/$DAY"
+cmd_open() { parse_args "$@"; expand_targets; for_each day_open; }
+day_open() {
+  local url="https://adventofcode.com/$YEAR/day/$DAY${PART:+#part$PART}"
   if [ -n "${BROWSER:-}" ]; then "$BROWSER" "$url"
   elif command -v open >/dev/null; then open "$url"
   elif command -v xdg-open >/dev/null; then xdg-open "$url"
   else echo "$url"; fi
 }
 
-cmd_list() {
-  parse_args "$@"
-  local f y d dd log stars input tests
-  for f in $(find Aoc -path "Aoc/Y${OPT_YEAR:-*}/Day*.lean" | sort); do
-    y=${f#Aoc/Y}; y=${y%%/*}
-    dd=${f##*Day}; dd=${dd%.lean}; d=$((10#$dd))
-    log=inputs/$y/$dd.submissions
-    stars=0
-    [ ! -f "$log" ] || stars=$(awk -F'\t' '$3=="right" {n++} END {print n+0}' "$log")
-    case $stars in
-      0) stars="${DIM}··${R}" ;;
-      1) stars="${YEL}★${R}${DIM}·${R}" ;;
-      *) stars="${YEL}★★${R}" ;;
-    esac
-    if [ -s "inputs/$y/$dd.txt" ]; then input="input ✓"; else input="${DIM}no input${R}"; fi
-    tests=$(grep -cE '^[12]'$'\t' "inputs/$y/$dd.tests" 2>/dev/null || true)
-    if [ "${tests:-0}" -gt 0 ]; then tests="$tests tests"; else tests="${DIM}no tests${R}"; fi
-    printf "%s day %2d  %s  %s  %s\n" "$y" "$d" "$stars" "$input" "$tests"
-  done
+cmd_list() { parse_args "$@"; expand_targets; WHOLE_DAYS=1 for_each day_list; }
+day_list() {
+  local log stars input tests
+  [ -f "Aoc/Y$YEAR/Day$DD/Solution.lean" ] \
+    || { printf "%s day %2d  %snot created%s\n" "$YEAR" "$DAY" "$DIM" "$R"; return 0; }
+  log=$(log_path)
+  stars=0
+  [ ! -f "$log" ] || stars=$(awk -F'\t' '$3=="right" {n++} END {print n+0}' "$log")
+  case $stars in
+    0) stars="${DIM}··${R}" ;;
+    1) stars="${YEL}★${R}${DIM}·${R}" ;;
+    *) stars="${YEL}★★${R}" ;;
+  esac
+  if [ -s "$(input_path)" ]; then input="input ✓"; else input="${DIM}no input${R}"; fi
+  tests=$(grep -cE '^[12]'$'\t' "$(tests_path)" 2>/dev/null || true)
+  if [ "${tests:-0}" -gt 0 ]; then tests="$tests tests"; else tests="${DIM}no tests${R}"; fi
+  printf "%s day %2d  %s  %s  %s\n" "$YEAR" "$DAY" "$stars" "$input" "$tests"
 }
 
 # ---------------------------------------------------------------- dispatch
@@ -412,7 +557,7 @@ case $cmd in
   test|t)         cmd_test "$@" ;;
   bench|b)        cmd_bench "$@" ;;
   examples|e|ex)  cmd_examples "$@" ;;
-  check|c|build)  cmd_check "$@" ;;
+  check|c|build|proofs|p) cmd_check "$@" ;;
   submit|s)       cmd_submit "$@" ;;
   open|o)         cmd_open "$@" ;;
   list|ls|l)      cmd_list "$@" ;;

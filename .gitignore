@@ -3,3 +3,4 @@
 # (AoC policy): every such file goes in inputs/.
 /inputs/
 .DS_Store
+.claude

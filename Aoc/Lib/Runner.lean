@@ -1,43 +1,7 @@
-/-! Shared helpers for all puzzles. Add yours here. -/
+/-! The command-line runner: every day's `main` is `Aoc.run part1 part2`.
+Tests, timing and benchmarks live here; puzzle helpers are in `Aoc.Lib.Util`. -/
 
 namespace Aoc
-
-/-- Non-empty lines of the input (`\r` stripped). -/
-def lines (s : String) : List String :=
-  ((s.replace "\r" "").splitOn "\n").filter (· ≠ "")
-
-/-- Blocks separated by blank lines. -/
-def paragraphs (s : String) : List String :=
-  ((s.replace "\r" "").splitOn "\n\n").filter (· ≠ "")
-
-/-- Every integer appearing in `s`, in order (a `-` right before digits makes it negative). -/
-def ints (s : String) : List Int := Id.run do
-  let mut out : Array Int := #[]
-  let mut cur : Option Nat := none
-  let mut neg := false
-  let mut prev := ' '
-  for c in s.toList do
-    if c.isDigit then
-      if cur.isNone then neg := prev == '-'
-      cur := some ((cur.getD 0) * 10 + (c.toNat - '0'.toNat))
-    else
-      if let some n := cur then
-        out := out.push (if neg then -(n : Int) else n)
-      cur := none
-    prev := c
-  if let some n := cur then
-    out := out.push (if neg then -(n : Int) else n)
-  return out.toList
-
-/-- Every non-negative integer appearing in `s` (ignores `-` signs). -/
-def nats (s : String) : List Nat :=
-  (ints s).map Int.natAbs
-
-/-- Input as a 2D char grid, indexed `grid[row]![col]!`. -/
-def grid (s : String) : Array (Array Char) :=
-  ((lines s).map (·.toList.toArray)).toArray
-
-/-! ## Runner: every day's `main` is `Aoc.run part1 part2` -/
 
 /-- `ns` nanoseconds, human-readable. -/
 def fmtNs (ns : Nat) : String :=
@@ -75,13 +39,15 @@ def benchPart {α : Type} [ToString α] (label : String) (f : String → α) (in
   let sorted := (times.toList.mergeSort (· ≤ ·)).toArray
   IO.println s!"{label}: {answer}"
   IO.println s!"  min {fmtNs sorted[0]!} · median {fmtNs sorted[sorted.size / 2]!} · \
-    mean {fmtNs (total / sorted.size)} · max {fmtNs sorted[sorted.size - 1]!}  ({sorted.size} runs)"
+    mean {fmtNs (total / sorted.size)} · p99 {fmtNs sorted[sorted.size * 99 / 100]!}  ({sorted.size} runs)"
 
 /-- Checks both parts against the examples listed in a tests file: one test per line,
 `PART<TAB>EXAMPLE_FILE<TAB>EXPECTED`, the file being relative to the tests file;
-blank lines and lines starting with `#` are ignored. Returns whether all passed. -/
+blank lines and lines starting with `#` are ignored. With `only := some p`, runs only
+part `p`'s tests. Returns whether all passed. -/
 def runTests {α β : Type} [ToString α] [ToString β]
-    (part1 : String → α) (part2 : String → β) (file : System.FilePath) : IO Bool := do
+    (part1 : String → α) (part2 : String → β) (file : System.FilePath)
+    (only : Option String := none) : IO Bool := do
   let dir := file.parent.getD "."
   let mut ok := true
   let mut count := 0
@@ -90,6 +56,7 @@ def runTests {α β : Type} [ToString α] [ToString β]
     if line.isEmpty || line.startsWith "#" then continue
     match line.splitOn "\t" with
     | [part, ex, expected] =>
+      if only.any (· != part) then continue
       count := count + 1
       let path := dir / ex
       unless ← path.pathExists do
@@ -106,25 +73,32 @@ def runTests {α β : Type} [ToString α] [ToString β]
     | _ =>
       IO.println s!"✗ bad line in {file}: {line}"
       ok := false
-  if count == 0 then IO.println s!"(no tests in {file})"
+  if count == 0 then
+    IO.println s!"(no tests{(only.map (s!" for part {·}")).getD ""} in {file})"
   return ok
 
-/-- A day's `main`. Arguments: `[--tests FILE] [--bench RUNS|auto] [INPUT]`.
-Runs the example tests if given, then both parts on `INPUT` (benchmarked with `--bench`).
-Exits with 1 when a test fails. -/
+/-- A day's `main`. Arguments: `[--part 1|2] [--tests FILE] [--bench RUNS|auto] [INPUT]`.
+Runs the example tests if given, then both parts on `INPUT` (benchmarked with `--bench`);
+with `--part`, only that part. Exits with 1 when a test fails. -/
 def run {α β : Type} [ToString α] [ToString β]
     (part1 : String → α) (part2 : String → β) (args : List String) : IO UInt32 := do
-  let usage := "usage: <day executable> [--tests FILE] [--bench RUNS|auto] [INPUT]  \
+  let usage := "usage: <day executable> [--part 1|2] [--tests FILE] [--bench RUNS|auto] [INPUT]  \
     (or simply: aoc run / aoc test / aoc bench)"
   let mut tests : Option String := none
   let mut bench : Option String := none
   let mut input : Option String := none
+  let mut part : Option String := none
   let mut rest := args
   repeat
     match rest with
     | [] => break
     | "--tests" :: f :: r => tests := some f; rest := r
     | "--bench" :: n :: r => bench := some n; rest := r
+    | "--part" :: p :: r =>
+      unless p == "1" || p == "2" do
+        IO.eprintln usage
+        return 2
+      part := some p; rest := r
     | f :: r =>
       if f.startsWith "-" || input.isSome then
         IO.eprintln usage
@@ -135,22 +109,26 @@ def run {α β : Type} [ToString α] [ToString β]
     return 2
   let mut code : UInt32 := 0
   if let some f := tests then
-    unless ← runTests part1 part2 f do code := 1
+    unless ← runTests part1 part2 f part do code := 1
   if let some path := input then
     unless ← System.FilePath.pathExists path do
       IO.eprintln s!"missing input {path}"
       return 1
     let text ← IO.FS.readFile path
     if tests.isSome then IO.println ""
+    let one := part != some "2"
+    let two := part != some "1"
     match bench with
     | none =>
-      for (label, f) in [("Part 1", fun s => toString (part1 s)), ("Part 2", fun s => toString (part2 s))] do
+      let parts := (if one then [("Part 1", fun s => toString (part1 s))] else []) ++
+        (if two then [("Part 2", fun s => toString (part2 s))] else [])
+      for (label, f) in parts do
         let (r, t) ← timeOnce f text
         IO.println s!"{label}: {r}  ({fmtNs t})"
     | some n =>
       let runs := if n == "auto" then none else n.toNat?
-      benchPart "Part 1" part1 text runs
-      benchPart "Part 2" part2 text runs
+      if one then benchPart "Part 1" part1 text runs
+      if two then benchPart "Part 2" part2 text runs
   return code
 
 end Aoc

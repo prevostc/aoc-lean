@@ -20,26 +20,52 @@ ln -s "$PWD/bin/aoc" ~/.local/bin/aoc
 ## Daily workflow
 
 ```bash
-aoc new             # scaffold today's Aoc/Y2026/DayDD.lean, download its input and examples
-aoc test            # run the example tests
-aoc run             # example tests, then both parts on your input, with timings
-aoc submit 1        # submit part 1, if the tests pass (asks for confirmation)
-aoc submit 2        # same for part 2 (its example tests were added when part 1 was right)
-aoc bench           # optimized native build, benchmark both parts on your input
-aoc check           # build every day
-aoc open            # open the puzzle page
+aoc new             # scaffold today's Aoc/Y2026/DayDD/Solution.lean, download its input and examples
+aoc test 3          # run day 3's example tests
+aoc run 3           # day 3: example tests, then both parts on your input, with timings
+aoc run 3.2         # the same, part 2 only
+aoc submit 3.1      # submit day 3 part 1, if the tests pass (asks for confirmation)
+aoc submit 3        # submit the parts of day 3 not solved yet, in order
+aoc bench 3.2       # optimized native build, benchmark day 3 part 2 on your input
+aoc check           # build every day, and show which theorems of each Spec.lean hold
+aoc open 3.2        # open the puzzle page, at part 2
 aoc list            # every day, with its input, tests and stars
 ```
 
-Every command takes an optional `DAY` and `--year YEAR` (`aoc run 3`,
-`aoc new 5 --year 2025`); without them it uses the last day `aoc new` set up.
-`aoc run --input example.txt` runs on another file, `aoc submit 1 --answer 42` submits
-a given answer. Commands have one-letter aliases (`aoc r`, `aoc s 1`…). See `aoc help`.
+Every command takes a selection: `5` is day 5 (both parts), `5.2` day 5 part 2, and
+nothing means every day (`aoc test` runs every day's tests, `aoc run` every day…), except
+`aoc new`, which then scaffolds today's puzzle. Several can be given (`aoc run 3 5.2`).
+With every day selected, a day that can't be done yet (no input, no tests…) is skipped;
+a day that fails never stops the others, and the command fails at the end.
+`new`, `fetch`, `examples` and `list` work on whole days: `5.2` is day 5 there.
 
-Every day is independent: its file only imports `Aoc.Util`, and it is built and run
+Days are in the latest year that has some, or `--year YEAR` (`aoc new 5 --year 2025`;
+`aoc run --year 2025` runs every day of 2025). `aoc run 3 --input example.txt` runs on
+another file, `aoc submit 3.1 --answer 42` submits a given answer. Commands have
+one-letter aliases (`aoc r 3`, `aoc s 3.1`…). See `aoc help`.
+
+Every day is independent: its file only imports `Aoc.Lib.Util` and `Aoc.Lib.Runner`, and it is built and run
 as its own executable. Nothing lists the days, and a day that doesn't compile never
 stops another from building or running (`aoc check` still builds all the others and
 reports the broken ones).
+
+### Checking
+
+`aoc check` builds each selected day, then lists the theorems of its `Spec.lean` (if it
+has one), each marked ✓ when its proof holds: it builds and doesn't use `sorry`. A day is
+`ok` when everything is ✓. With a part (`aoc check 3.2`), only the theorems about it are
+listed (named `part2…`) along with those about neither part. When `Spec.lean` has errors,
+the other theorems are still checked one by one; when the solution or `Proofs.lean`
+doesn't build, its errors are shown and every theorem is ✗. (`aoc proofs` is an alias.)
+
+```
+2026 day 1           ok
+    ✓ part1_correct
+    ✓ part2_correct
+2026 day 2           ko
+    ✓ part1_correct
+    ✗ part2_correct (sorry)
+```
 
 ### Example tests
 
@@ -59,8 +85,8 @@ git ignores.
 
 Lean compiles to C; normal builds are already `-O3`. `aoc bench` builds the day with
 `-O3 -march=native` too, in its own directory (`.lake/build-bench`, so switching never
-rebuilds), then runs each part on your input as many times as fit in 2 seconds and
-prints min / median / mean / max (`-n N` for exactly N runs).
+rebuilds), then runs each selected part on your input as many times as fit in 2 seconds and
+prints min / median / mean / p99 (`-n N` for exactly N runs).
 
 `aoc submit` prints the site's reply and logs every verdict in
 `inputs/YEAR/DD.submissions`. It refuses to resend an answer already judged, to submit
@@ -72,8 +98,11 @@ before the next try.
 
 | Path | Purpose |
 | --- | --- |
-| `Aoc/Util.lean` | shared helpers: `lines`, `paragraphs`, `ints`, `nats`, `grid`, and `run`, each day's `main` |
-| `Aoc/Y2026/DayDD.lean` | one self-contained solution per day (`part1`, `part2`, `main`) |
+| `Aoc/Lib/Util.lean` | puzzle helpers: `lines`, `paragraphs`, `ints`, `nats`, `natArray`, `parseLines`, `grid` |
+| `Aoc/Lib/Runner.lean` | command-line side: `run` (each day's `main`), example tests, timing and benchmarks |
+| `Aoc/Lib/IntAscii.lean` | fast reading of the numbers of a text from its bytes (`foldNats`, `natArray`), with theorems saying what it reads |
+| `Aoc/Y2026/DayDD/Solution.lean` | one self-contained solution per day (`part1`, `part2`, `main`) |
+| `Aoc/Y2026/DayDD/Spec.lean`, `Proofs.lean` | optional: `Spec.lean` is the only file to read (what "correct" means and the theorems that the solution is); `Proofs.lean` holds the proofs |
 | `lakefile.lean` | builds every day as its own module; `lean_exe day` builds one day's executable |
 | `bin/aoc` | the command-line helper |
 | `scripts/examples.py` | extracts the examples of a puzzle page into tests |
