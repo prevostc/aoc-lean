@@ -1,0 +1,421 @@
+#!/usr/bin/env bash
+# aoc — Advent of Code helper for this repo. Run `aoc help`.
+# Works from any directory (symlink it into your PATH).
+set -euo pipefail
+
+usage() {
+  cat <<EOF
+${B}aoc${R} — Advent of Code in Lean
+
+${B}usage:${R} aoc <command> [DAY] [options]
+
+${B}commands:${R}
+  new [DAY]            scaffold Aoc/Y<year>/Day<DD>.lean, fetch its input and its examples
+                       (default DAY: today's puzzle, in December)
+  fetch [DAY]          download the input to inputs/<year>/<DD>.txt
+  examples [DAY]       extract the puzzle's examples into tests (inputs/<year>/<DD>.tests);
+                       part 2's are added once part 1 is solved
+  test [DAY]           run the example tests
+  run [DAY]            run the example tests, then both parts on the input, with timings
+  bench [DAY]          native optimized build (-O3 -march=native), benchmark on the input
+  check [DAY]          build DAY, or every day (one broken day doesn't stop the rest)
+  submit PART [DAY]    run DAY and submit that part's answer, if the tests pass (asks first)
+  open [DAY]           open the puzzle page in a browser
+  list                 every day with its input and stars
+  help                 this message
+
+${B}options:${R}
+  -y, --year YEAR      puzzle year
+  -i, --input FILE     (run) use another input file
+  -a, --answer ANSWER  (submit) submit this instead of running the solution
+      --yes            (submit) don't ask for confirmation
+  -n, --runs N         (bench) exactly N runs per part (default: as many as fit in 2 s)
+      --force          (examples) regenerate every test, not only the missing ones
+
+Without DAY, commands use the last day \`aoc new\` set up.
+Session cookie: \$AOC_SESSION or ~/.adventofcode.session.
+User-Agent sent to adventofcode.com: \$AOC_USER_AGENT.
+EOF
+}
+
+# ---------------------------------------------------------------- setup
+
+if [ -t 1 ]; then B=$'\e[1m' R=$'\e[0m' RED=$'\e[31m' GRN=$'\e[32m' YEL=$'\e[33m' DIM=$'\e[2m'
+else B= R= RED= GRN= YEL= DIM=; fi
+
+die() { echo "${RED}error:${R} $*" >&2; exit 1; }
+info() { echo "${DIM}$*${R}"; }
+
+# Repo root, following symlinks to this script.
+src=${BASH_SOURCE[0]}
+while [ -L "$src" ]; do
+  dir=$(cd -P "$(dirname "$src")" && pwd)
+  src=$(readlink "$src")
+  [[ $src == /* ]] || src=$dir/$src
+done
+ROOT=$(cd -P "$(dirname "$src")/.." && pwd)
+CALLER_PWD=$PWD
+cd "$ROOT"
+
+UA=${AOC_USER_AGENT:-aoc-lean personal CLI (curl)}
+
+# ---------------------------------------------------------------- helpers
+
+load_session() {
+  local f=$HOME/.adventofcode.session
+  if [ -z "${AOC_SESSION:-}" ] && [ -s "$f" ]; then
+    AOC_SESSION=$(tr -d ' \t\r\n' < "$f")
+  fi
+  AOC_SESSION=${AOC_SESSION:-}
+  AOC_SESSION=${AOC_SESSION#session=}
+  [ -n "$AOC_SESSION" ] || die "no session: put your adventofcode.com 'session' cookie in $f"
+}
+
+have_session() { [ -n "${AOC_SESSION:-}" ] || [ -s "$HOME/.adventofcode.session" ]; }
+
+aoc_curl() { curl -sS --fail-with-body --cookie "session=$AOC_SESSION" -A "$UA" "$@"; }
+
+# Puzzles unlock at midnight US Eastern time.
+est_date() { TZ=America/New_York date "+$1"; }
+
+# The day commands use when not given one: the last one `aoc new` made (if it still
+# exists and is in the requested year), else the last day file -> "YEAR DAY", or empty.
+CURRENT=.lake/aoc-current
+latest_day() {
+  local f cur
+  if [ -s "$CURRENT" ]; then
+    cur=$(cat "$CURRENT")
+    if [ -f "Aoc/Y${cur% *}/Day$(printf %02d "${cur#* }").lean" ] \
+        && { [ -z "${1:-}" ] || [ "${cur% *}" = "$1" ]; }; then
+      echo "$cur"; return 0
+    fi
+  fi
+  f=$(find Aoc -path "Aoc/Y${1:-*}/Day*.lean" 2>/dev/null | sort | tail -1)
+  [ -n "$f" ] || return 0
+  f=${f#Aoc/Y}; f=${f%.lean}
+  echo "${f%%/*} $((10#${f##*Day}))"
+}
+
+# Parses the command line into P1 P2 (positionals) and OPT_* (options).
+parse_args() {
+  NPOS=0 P1= P2= OPT_YEAR= OPT_INPUT= OPT_ANSWER= OPT_YES= OPT_RUNS= OPT_FORCE=
+  while [ $# -gt 0 ]; do
+    case $1 in
+      -y|--year)   [ $# -ge 2 ] || die "$1 needs a value"; OPT_YEAR=$2; shift 2 ;;
+      -i|--input)  [ $# -ge 2 ] || die "$1 needs a value"; OPT_INPUT=$2; shift 2 ;;
+      -a|--answer) [ $# -ge 2 ] || die "$1 needs a value"; OPT_ANSWER=$2; shift 2 ;;
+      -n|--runs)   [ $# -ge 2 ] || die "$1 needs a value"; OPT_RUNS=$2; shift 2 ;;
+      --yes)       OPT_YES=1; shift ;;
+      --force)     OPT_FORCE=1; shift ;;
+      -h|--help)   usage; exit 0 ;;
+      -*)          die "unknown option: $1" ;;
+      *)
+        NPOS=$((NPOS + 1))
+        case $NPOS in 1) P1=$1 ;; 2) P2=$1 ;; *) die "too many arguments" ;; esac
+        shift ;;
+    esac
+  done
+  [ -z "$OPT_YEAR" ] || [[ $OPT_YEAR =~ ^20[0-9]{2}$ ]] || die "bad year: $OPT_YEAR"
+  [ -z "$OPT_RUNS" ] || [[ $OPT_RUNS =~ ^[1-9][0-9]*$ ]] || die "bad run count: $OPT_RUNS"
+}
+
+# resolve_day [DAY] -> sets YEAR DAY DD. Defaults to the latest created day.
+resolve_day() {
+  local d=${1:-} latest
+  if [ -n "$d" ]; then
+    [[ $d =~ ^[0-9]+$ ]] && [ $((10#$d)) -ge 1 ] && [ $((10#$d)) -le 25 ] || die "bad day: $d"
+    DAY=$((10#$d))
+    if [ -n "$OPT_YEAR" ]; then YEAR=$OPT_YEAR
+    else
+      latest=$(latest_day)
+      YEAR=${latest%% *}; YEAR=${YEAR:-$(est_date %Y)}
+    fi
+  else
+    latest=$(latest_day "$OPT_YEAR")
+    [ -n "$latest" ] || die "no day created${OPT_YEAR:+ for $OPT_YEAR} yet: run 'aoc new'"
+    YEAR=${latest%% *} DAY=${latest##* }
+  fi
+  DD=$(printf %02d "$DAY")
+}
+
+input_path() { echo "inputs/$YEAR/$DD.txt"; }
+tests_path() { echo "inputs/$YEAR/$DD.tests"; }
+log_path() { echo "inputs/$YEAR/$DD.submissions"; }
+day_module() { echo "Aoc.Y$YEAR.Day$DD"; }
+
+need_day_file() {
+  [ -f "Aoc/Y$YEAR/Day$DD.lean" ] || die "no Aoc/Y$YEAR/Day$DD.lean: run 'aoc new $DAY --year $YEAR'"
+}
+need_input() {
+  [ -e "$1" ] || die "missing input $1 (run: aoc fetch $DAY --year $YEAR)"
+}
+
+# Builds only this day's executable (it imports nothing but Aoc.Util) and runs it.
+# -R: reconfigure, so that Lake picks up the new -K options.
+lake_day() { lake -q -R -K "day=$(day_module)" exe day "$@"; }
+
+# Runs the example tests (when there are some) then both parts on an input file.
+run_day() {
+  local input=$1 tests
+  need_day_file; need_input "$input"
+  tests=$(tests_path)
+  echo "${B}== $YEAR day $DAY ==${R}"
+  if [ -f "$tests" ]; then lake_day --tests "$tests" "$input"; else lake_day "$input"; fi
+}
+
+# ---------------------------------------------------------------- commands
+
+cmd_new() {
+  parse_args "$@"
+  if [ -z "$P1" ]; then
+    [ "$(est_date %m)" = 12 ] || die "not December: give a DAY (and --year)"
+    P1=$(est_date %d)
+    OPT_YEAR=${OPT_YEAR:-$(est_date %Y)}
+  fi
+  OPT_YEAR=${OPT_YEAR:-$(est_date %Y)}
+  resolve_day "$P1"
+  local file=Aoc/Y$YEAR/Day$DD.lean
+  if [ -e "$file" ]; then
+    info "$file already exists"
+  else
+    mkdir -p "$(dirname "$file")"
+    cat > "$file" <<LEAN
+import Aoc.Util
+
+/-! https://adventofcode.com/$YEAR/day/$DAY
+Examples: inputs/$YEAR/$DD.tests (generated by \`aoc new\`, run with \`aoc test\`). -/
+
+namespace Aoc.Y$YEAR.Day$DD
+open Aoc
+
+def part1 (input : String) : Nat :=
+  let _ := lines input
+  0
+
+def part2 (input : String) : Nat :=
+  let _ := lines input
+  0
+
+end Aoc.Y$YEAR.Day$DD
+
+def main : List String → IO UInt32 := Aoc.run Aoc.Y$YEAR.Day$DD.part1 Aoc.Y$YEAR.Day$DD.part2
+LEAN
+    echo "${GRN}created${R} $file"
+  fi
+  mkdir -p "$(dirname "$CURRENT")"
+  echo "$YEAR $DAY" > "$CURRENT"
+  if have_session; then
+    do_fetch || true
+  else
+    info "no session: put your input in $(input_path)"
+  fi
+  do_examples || true
+}
+
+# Extracts the examples of the puzzle page into tests (see scripts/examples.py).
+# The page is not kept: puzzle text, like inputs, must not be published.
+do_examples() {
+  local page cookie=()
+  if have_session; then load_session; cookie=(--cookie "session=$AOC_SESSION"); fi
+  mkdir -p "inputs/$YEAR"
+  page=inputs/$YEAR/.$DD.page.tmp
+  if ! curl -sS --fail-with-body ${cookie[@]+"${cookie[@]}"} -A "$UA" \
+      "https://adventofcode.com/$YEAR/day/$DAY" -o "$page" || [ ! -s "$page" ]; then
+    rm -f "$page"
+    echo "${RED}error:${R} could not fetch the puzzle page of $YEAR day $DAY" >&2
+    return 1
+  fi
+  python3 -I scripts/examples.py "$page" "inputs/$YEAR" "$DD" ${OPT_FORCE:+--force} \
+    | sed "s|^|${DIM}examples:${R} |"
+  local status=${PIPESTATUS[0]}
+  rm -f "$page"
+  return "$status"
+}
+
+cmd_examples() { parse_args "$@"; resolve_day "$P1"; do_examples; }
+
+cmd_test() {
+  parse_args "$@"
+  resolve_day "$P1"
+  need_day_file
+  local tests; tests=$(tests_path)
+  [ -f "$tests" ] || die "no tests in $tests (run: aoc examples $DAY --year $YEAR)"
+  echo "${B}== $YEAR day $DAY: tests ==${R}"
+  lake_day --tests "$tests"
+}
+
+cmd_bench() {
+  parse_args "$@"
+  resolve_day "$P1"
+  need_day_file
+  local input; input=$(input_path)
+  need_input "$input"
+  echo "${B}== $YEAR day $DAY: benchmark ==${R} ${DIM}(native build: -O3 -march=native)${R}"
+  local status=0
+  lake -q -R -K "day=$(day_module)" -K bench=1 exe day --bench "${OPT_RUNS:-auto}" "$input" \
+    || status=$?
+  # Back to the normal configuration, which the editor and plain `lake build` use.
+  lake -q -R env true >/dev/null 2>&1 || true
+  return "$status"
+}
+
+do_fetch() {
+  local out; out=$(input_path)
+  if [ -s "$out" ]; then info "$out already exists"; return 0; fi
+  load_session
+  mkdir -p "$(dirname "$out")"
+  if ! aoc_curl "https://adventofcode.com/$YEAR/day/$DAY/input" -o "$out.tmp"; then
+    cat "$out.tmp" >&2 2>/dev/null || true
+    rm -f "$out.tmp"
+    echo "${RED}error:${R} could not fetch $YEAR day $DAY (not unlocked yet, or session expired?)" >&2
+    return 1
+  fi
+  mv "$out.tmp" "$out"
+  echo "${GRN}wrote${R} $out ($(wc -l < "$out" | tr -d ' ') lines)"
+}
+
+cmd_fetch() { parse_args "$@"; resolve_day "$P1"; do_fetch; }
+
+cmd_run() {
+  parse_args "$@"
+  resolve_day "$P1"
+  local input
+  input=$(input_path)
+  if [ -n "$OPT_INPUT" ]; then
+    input=$OPT_INPUT
+    [[ $input == /* ]] || input=$CALLER_PWD/$input
+  fi
+  run_day "$input"
+}
+
+cmd_check() {
+  parse_args "$@"
+  if [ -n "$P1" ] || [ -n "$OPT_YEAR" ]; then
+    if [ -n "$P1" ]; then resolve_day "$P1"; lake -R build "$(day_module)"; return; fi
+    local mods
+    mods=$(find "Aoc/Y$OPT_YEAR" -name 'Day*.lean' 2>/dev/null | sort | sed -e 's/\.lean$//' -e 's:/:.:g')
+    [ -n "$mods" ] || die "no day for $OPT_YEAR"
+    # shellcheck disable=SC2086
+    lake -R build $mods
+  else
+    lake -R build
+  fi
+}
+
+cmd_submit() {
+  parse_args "$@"
+  [[ $P1 == 1 || $P1 == 2 ]] || die "usage: aoc submit PART [DAY]   (PART is 1 or 2)"
+  local part=$P1 answer=$OPT_ANSWER log out prev hint resp msg verdict ok
+  resolve_day "$P2"
+  log=$(log_path)
+
+  if [ -z "$answer" ]; then
+    local status=0
+    out=$(run_day "$(input_path)") || status=$?
+    echo "$out"
+    [ "$status" = 0 ] || die "not submitting: the example tests or the solution failed (or pass --answer)"
+    answer=$(sed -n "s/^Part $part: \(.*\)  ([^()]*)\$/\1/p" <<<"$out")
+  fi
+  [ -n "$answer" ] && [ "$answer" != 0 ] || die "refusing to submit '$answer'"
+
+  # Never resend what was already judged: wrong answers cost a growing timeout.
+  if [ -f "$log" ]; then
+    prev=$(awk -F'\t' -v p="$part" '$1==p && $3=="right" {print $2}' "$log")
+    [ -z "$prev" ] || die "$YEAR day $DAY part $part is already solved: $prev"
+    prev=$(awk -F'\t' -v p="$part" -v a="$answer" '$1==p && $2==a {print $3}' "$log")
+    [ -z "$prev" ] || die "'$answer' was already submitted for part $part: $prev"
+    if [[ $answer =~ ^-?[0-9]+$ ]]; then
+      hint=$(awk -F'\t' -v p="$part" -v a="$answer" '
+        $1==p && $3=="too high" && a+0 >= $2+0 {print "already got too high for " $2; exit}
+        $1==p && $3=="too low"  && a+0 <= $2+0 {print "already got too low for " $2; exit}' "$log")
+      [ -z "$hint" ] || die "'$answer' is surely wrong: $hint"
+    fi
+  fi
+
+  load_session
+  if [ -z "$OPT_YES" ]; then
+    read -r -p "Submit ${B}$answer${R} for $YEAR day $DAY part $part? [y/N] " ok || true
+    [[ $ok == [yY]* ]] || { echo "not submitted"; exit 1; }
+  fi
+
+  resp=$(aoc_curl --data-urlencode "level=$part" --data-urlencode "answer=$answer" \
+    "https://adventofcode.com/$YEAR/day/$DAY/answer") || die "request failed: $resp"
+  msg=$(printf '%s' "$resp" | tr '\n' ' ' \
+    | sed -n 's:.*<article>\(.*\)</article>.*:\1:p' \
+    | sed -e 's/<[^>]*>//g' -e 's/&quot;/"/g' -e "s/&#39;/'/g" -e 's/&amp;/\&/g' \
+          -e 's/\[[^]]*\]//g' -e 's/  */ /g' -e 's/^ //' -e 's/ $//')
+  [ -n "$msg" ] || die "unexpected response from adventofcode.com"
+
+  case $msg in
+    *"That's the right answer"*)     verdict=right ;;
+    *"your answer is too high"*)     verdict="too high" ;;
+    *"your answer is too low"*)      verdict="too low" ;;
+    *"That's not the right answer"*) verdict=wrong ;;
+    *) verdict= ;;  # rate limited, already solved, locked: nothing to log
+  esac
+
+  echo
+  case $verdict in
+    right) echo "${GRN}★ $msg${R}" ;;
+    "")    echo "${YEL}$msg${R}" ;;
+    *)     echo "${RED}✗ $msg${R}" ;;
+  esac | fold -s -w 100
+  if [ -n "$verdict" ]; then
+    mkdir -p "$(dirname "$log")"
+    printf '%s\t%s\t%s\t%s\n' "$part" "$answer" "$verdict" "$(date -u +%FT%TZ)" >> "$log"
+  fi
+  if [ "$verdict" = right ] && [ "$part" = 1 ]; then
+    echo; info "part 2 is unlocked: adding its examples"
+    do_examples || true
+  fi
+  [ "$verdict" = right ]
+}
+
+cmd_open() {
+  parse_args "$@"
+  resolve_day "$P1"
+  local url="https://adventofcode.com/$YEAR/day/$DAY"
+  if [ -n "${BROWSER:-}" ]; then "$BROWSER" "$url"
+  elif command -v open >/dev/null; then open "$url"
+  elif command -v xdg-open >/dev/null; then xdg-open "$url"
+  else echo "$url"; fi
+}
+
+cmd_list() {
+  parse_args "$@"
+  local f y d dd log stars input tests
+  for f in $(find Aoc -path "Aoc/Y${OPT_YEAR:-*}/Day*.lean" | sort); do
+    y=${f#Aoc/Y}; y=${y%%/*}
+    dd=${f##*Day}; dd=${dd%.lean}; d=$((10#$dd))
+    log=inputs/$y/$dd.submissions
+    stars=0
+    [ ! -f "$log" ] || stars=$(awk -F'\t' '$3=="right" {n++} END {print n+0}' "$log")
+    case $stars in
+      0) stars="${DIM}··${R}" ;;
+      1) stars="${YEL}★${R}${DIM}·${R}" ;;
+      *) stars="${YEL}★★${R}" ;;
+    esac
+    if [ -s "inputs/$y/$dd.txt" ]; then input="input ✓"; else input="${DIM}no input${R}"; fi
+    tests=$(grep -cE '^[12]'$'\t' "inputs/$y/$dd.tests" 2>/dev/null || true)
+    if [ "${tests:-0}" -gt 0 ]; then tests="$tests tests"; else tests="${DIM}no tests${R}"; fi
+    printf "%s day %2d  %s  %s  %s\n" "$y" "$d" "$stars" "$input" "$tests"
+  done
+}
+
+# ---------------------------------------------------------------- dispatch
+
+cmd=${1:-help}; [ $# -eq 0 ] || shift
+case $cmd in
+  new|n)          cmd_new "$@" ;;
+  fetch|f)        cmd_fetch "$@" ;;
+  run|r)          cmd_run "$@" ;;
+  test|t)         cmd_test "$@" ;;
+  bench|b)        cmd_bench "$@" ;;
+  examples|e|ex)  cmd_examples "$@" ;;
+  check|c|build)  cmd_check "$@" ;;
+  submit|s)       cmd_submit "$@" ;;
+  open|o)         cmd_open "$@" ;;
+  list|ls|l)      cmd_list "$@" ;;
+  help|-h|--help) usage ;;
+  *)              die "unknown command: $cmd (see 'aoc help')" ;;
+esac

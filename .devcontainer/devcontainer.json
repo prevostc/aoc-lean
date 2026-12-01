@@ -1,0 +1,29 @@
+{
+  "name": "aoc-lean",
+  "build": { "dockerfile": "Dockerfile" },
+  "remoteUser": "vscode",
+  // Runs on the host: makes sure the session file exists so the bind mount below
+  // can't fail (an empty file just means "no session").
+  "initializeCommand": "touch \"${localEnv:HOME}/.adventofcode.session\"",
+  "mounts": [
+    // Keep downloaded toolchains across container rebuilds.
+    "source=aoc-lean-elan,target=/home/vscode/.elan,type=volume",
+    // adventofcode.com session cookie, used by `aoc fetch` and `aoc submit`.
+    "source=${localEnv:HOME}/.adventofcode.session,target=/home/vscode/.adventofcode.session,type=bind,readonly"
+  ],
+  "remoteEnv": {
+    "AOC_USER_AGENT": "${localEnv:AOC_USER_AGENT}",
+    // Puts the `aoc` helper (bin/aoc) on the PATH.
+    "PATH": "${containerWorkspaceFolder}/bin:${containerEnv:PATH}"
+  },
+  "postCreateCommand": "sudo chown -R vscode:vscode /home/vscode/.elan && bash scripts/post-create.sh",
+  "customizations": {
+    "vscode": {
+      "extensions": ["leanprover.lean4"],
+      "settings": {
+        "lean4.alwaysAskBeforeInstallingLeanVersions": false,
+        "editor.unicodeHighlight.ambiguousCharacters": false
+      }
+    }
+  }
+}

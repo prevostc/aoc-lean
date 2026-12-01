@@ -1,0 +1,5 @@
+/.lake/
+# Inputs, examples and anything else from the puzzle text must not be published
+# (AoC policy): every such file goes in inputs/.
+/inputs/
+.DS_Store
