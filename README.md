@@ -100,8 +100,8 @@ the old timings). Only timings: answers, like inputs, aren't published.
 <!-- bench:begin (written by `aoc bench`) -->
 | Year | Day | Part 1 | Part 2 | Date | Machine |
 | ---: | ---: | ---: | ---: | --- | --- |
-| 2026 | 1 | 13.5 µs | 14.5 µs | 2026-12-01 | - |
-| 2026 | 2 | 11.0 µs | 2.1 µs | 2026-12-02 | Darwin arm64 |
+| 2026 | 1 | 10.7 µs | 11.0 µs | 2026-12-02 | - |
+| 2026 | 2 | 1.8 µs | 1.1 µs | 2026-12-02 | - |
 <!-- bench:end -->
 
 `aoc submit` prints the site's reply and logs every verdict in

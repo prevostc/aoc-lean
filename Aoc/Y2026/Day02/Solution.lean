@@ -14,50 +14,45 @@ The contract, and the theorems that this code meets it, are in `Spec.lean`.
 
 TODO: how it works, in a few lines. -/
 
-abbrev Grid := Array Nat
-def Grid.empty : Grid := Array.replicate (128 * 128) 0
-def Grid.idx (a b : Char) : Nat := a.toNat * 128 + b.toNat
-def Grid.set (g : Grid) (a b : Char) (v : Nat) : Grid := g.set! (Grid.idx a b) v
-def Grid.get (g : Grid) (a b : Char) : Nat := g[Grid.idx a b]!
+/-- The colour's index in `r o y g b v`, or 6 for any other byte (the final newline). -/
+@[inline] def colorIdx (b : UInt8) : Nat :=
+  match b with
+  | 114 => 0  -- r
+  | 111 => 1  -- o
+  | 121 => 2  -- y
+  | 103 => 3  -- g
+  | 98  => 4  -- b
+  | 118 => 5  -- v
+  | _   => 6
 
-def colors : Array Char := #['r', 'o', 'y', 'g', 'b', 'v']
+/-- Going from colour `ri` to colour `ci` costs 6 for the same colour, and one less
+for each step back in the cycle (`r` to `v` is 5, `r` to `b` is 4, ...). -/
+@[inline] def cost (ri ci : Nat) : Nat := (ci + 5 - ri) % 6 + 1
 
-def dstTable : Grid := Id.run do
-  let mut g := Grid.empty
-  for (rc, ri) in colors.zipIdx do
-    for (cc, ci) in colors.zipIdx do
-      g := g.set rc cc ((ci + 5 - ri) % 6 + 1)
-  return g
+/-- Part 1 from byte `i` on, `dst` paid so far, standing on colour `pos`. A tail call
+rather than a `for` loop with `let mut`, which would allocate its state on every byte. -/
+def part1Go (bytes : ByteArray) (i dst pos : Nat) : Nat :=
+  if h : i < bytes.size then
+    let c := colorIdx bytes[i]
+    if c < 6 then part1Go bytes (i + 1) (dst + cost pos c) c
+    else part1Go bytes (i + 1) dst pos
+  else dst
+termination_by bytes.size - i
 
-def part1 (input : String) : Nat :=
-  input
-    |>.trimAscii
-    |>.toString
-    |>.toList
-    |>.foldl (fun (dst, pos) c => (dst + dstTable.get pos c, c)) (0, 'r')
-    |>.1
+def part1 (input : String) : Nat := part1Go input.toUTF8 0 0 0  -- start on `r`
 
-def part2 (input : String) : Nat :=
-  let counts : Array Nat := input
-    |>.trimAscii
-    |>.toString
-    |>.foldl (fun acc c => acc.modify c.toNat (· + 1)) (Array.replicate 128 0)
-  let n (c : Char) := counts[c.toNat]!
-  let total :=
-      n 'r' * 6
-    + n 'v' * 6
-    + n 'b' * 6
-    + n 'g' * 6
-    + n 'y' * 6
-    + n 'o' * 6
-  let fix :=
-    if n 'o' > 0 then 5
-    else if n 'y' > 0 then 4
-    else if n 'g' > 0 then 3
-    else if n 'b' > 0 then 2
-    else if n 'v' > 0 then 1
-    else 0
-  total - fix
+/-- Part 2 from byte `i` on: `n` letters so far, `back` the furthest step back seen. -/
+def part2Go (bytes : ByteArray) (i n back : Nat) : Nat :=
+  if h : i < bytes.size then
+    let c := colorIdx bytes[i]
+    if c < 6 then part2Go bytes (i + 1) (n + 1) (max back ((6 - c) % 6))
+    else part2Go bytes (i + 1) n back
+  else 6 * n - back
+termination_by bytes.size - i
+
+/-- Visiting the colours from `r` backwards (`r v b g y o`) costs 6 per letter, minus how
+far back the last colour present is: 5 for `o`, 4 for `y`, ..., 0 when only `r` is present. -/
+def part2 (input : String) : Nat := part2Go input.toUTF8 0 0 0
 
 end Aoc.Y2026.Day02
 
