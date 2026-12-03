@@ -31,10 +31,10 @@ def distribute' : (a × b) ⊕ (a × c) → a × (b ⊕ c) :=
     | .inl (u, v) => (u, .inl v)
     | .inr (u, v) => (u, .inr v)
 
-theorem compose_l {a b c : Type} : ∀ x : (a × b) ⊕ (a × c), distribute (distribute' x) = x
+theorem compose_l : ∀ x : (a × b) ⊕ (a × c), distribute (distribute' x) = x
   | .inl (_, _) => rfl
   | .inr (_, _) => rfl
 
-theorem compose_r {a b c : Type} : ∀ x : a × (b ⊕ c), distribute' (distribute x) = x
+theorem compose_r : ∀ x : a × (b ⊕ c), distribute' (distribute x) = x
   | (_, .inl _) => rfl
   | (_, .inr _) => rfl

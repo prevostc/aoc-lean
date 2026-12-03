@@ -102,6 +102,7 @@ the old timings). Only timings: answers, like inputs, aren't published.
 | ---: | ---: | ---: | ---: | --- | --- |
 | 2026 | 1 | 10.7 µs | 11.0 µs | 2026-12-02 | - |
 | 2026 | 2 | 1.8 µs | 1.1 µs | 2026-12-02 | - |
+| 2026 | 3 | 555.1 µs | 27.1 ms | 2026-12-03 | - |
 <!-- bench:end -->
 
 `aoc submit` prints the site's reply and logs every verdict in
