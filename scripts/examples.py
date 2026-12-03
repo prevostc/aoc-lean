@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Extracts the examples of a puzzle page into tests for `aoc test`.
 
-usage: examples.py PAGE_HTML OUT_DIR DD [--force]
+usage: examples.py PAGE_HTML TESTS_DIR [--force]
 
 For each part shown on the page (part 2 only appears once part 1 is solved):
   - the example input is the first <pre><code> block introduced by "example"
     (else the first block; part 2 reuses part 1's example when it has none),
   - the expected answer is the last <code><em>…</em></code> of that part's text.
-Writes OUT_DIR/DD.ex1.txt (and DD.ex2.txt when part 2 has its own example) and adds
-to OUT_DIR/DD.tests the parts it has no test for yet (--force: regenerate them all).
-Everything goes in inputs/, which git ignores: AoC forbids publishing puzzle text.
+Writes TESTS_DIR/1.ex1.txt (and 2.ex1.txt when part 2 has its own example) and adds
+to TESTS_DIR/cases.tsv the parts it has no test for yet (--force: regenerate them all).
+The tests are committed with the day's code (the rest of the puzzle text never is).
 This is a heuristic: check the tests it prints.
 """
 
@@ -20,8 +20,8 @@ import sys
 
 
 HEADER = """\
-# PART<TAB>EXAMPLE_FILE<TAB>EXPECTED, generated from the puzzle text by `aoc new` / `aoc examples`
-# (heuristic: check it). Edit freely. Not committed: AoC forbids publishing puzzle text."""
+# PART<TAB>EXAMPLE_FILE<TAB>EXPECTED, the file relative to this one. Started by `aoc new` /
+# `aoc examples` from the puzzle text (heuristic: check it). Edit freely."""
 
 
 def text(fragment):
@@ -48,14 +48,15 @@ def answer(article):
 def main():
     args = [a for a in sys.argv[1:] if a != "--force"]
     force = "--force" in sys.argv
-    if len(args) != 3:
+    if len(args) != 2:
         sys.exit(__doc__)
-    page, out, dd = args
+    page, out = args
     articles = re.findall(r'<article class="day-desc">(.*?)</article>', open(page).read(), re.S)
     if not articles:
         sys.exit("no puzzle text found in the page")
 
-    tests_path = os.path.join(out, f"{dd}.tests")
+    os.makedirs(out, exist_ok=True)
+    tests_path = os.path.join(out, "cases.tsv")
     kept = []
     if os.path.exists(tests_path) and not force:
         kept = [l for l in open(tests_path).read().splitlines() if l.strip()]
@@ -75,9 +76,9 @@ def main():
             print(f"part {part}: no example found")
             continue
         if part == 2 and ex == ex1:
-            name = f"{dd}.ex1.txt"
+            name = "1.ex1.txt"
         else:
-            name = f"{dd}.ex{part}.txt"
+            name = f"{part}.ex1.txt"
             with open(os.path.join(out, name), "w") as f:
                 f.write(ex)
         expected = answer(article)

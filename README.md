@@ -82,11 +82,11 @@ the first code block introduced by "example", the expected answer the last empha
 answer to part 1 with `aoc submit` adds part 2's test (`aoc examples` does it by hand,
 `aoc examples --force` regenerates everything). It's a heuristic: check what it prints.
 
-Tests live in `inputs/YEAR/DD.tests`, one per line, `PART<TAB>EXAMPLE_FILE<TAB>EXPECTED`,
-next to the example files (`DD.ex1.txt`…). Edit them freely, for instance to add the
-other examples of a puzzle. Like inputs, examples are part of the puzzle text that AoC
-forbids publishing: nothing from the puzzle is ever written outside `inputs/`, which
-git ignores.
+Tests live next to the day's code, in `Aoc/YYEAR/DayDD/tests/cases.tsv`, one per line,
+`PART<TAB>EXAMPLE_FILE<TAB>EXPECTED`, the example files (`1.ex1.txt`, `2.ex1.txt`…)
+being relative to it. Edit them freely, for instance to add the other examples of a
+puzzle. The tests are committed; your input and the rest of the puzzle text are not
+(AoC forbids publishing them): those stay in `inputs/`, which git ignores.
 
 ### Benchmarks
 
@@ -106,7 +106,7 @@ the old timings). Only timings: answers, like inputs, aren't published.
 <!-- bench:end -->
 
 `aoc submit` prints the site's reply and logs every verdict in
-`inputs/YEAR/DD.submissions`. It refuses to resend an answer already judged, to submit
+`inputs/YEAR/DD/submissions`. It refuses to resend an answer already judged, to submit
 for a part already solved, to submit `0` (the template's value), or a number already
 ruled out by an earlier "too high" / "too low": every wrong answer makes you wait longer
 before the next try.
@@ -119,12 +119,13 @@ before the next try.
 | `Aoc/Lib/Runner.lean` | command-line side: `run` (each day's `main`), example tests, timing and benchmarks |
 | `Aoc/Lib/IntAscii.lean` | fast reading of the numbers of a text from its bytes (`foldNats`, `natArray`), with theorems saying what it reads |
 | `Aoc/Y2026/DayDD/Solution.lean` | one self-contained solution per day (`part1`, `part2`, `main`) |
+| `Aoc/Y2026/DayDD/tests/` | the day's example tests: `cases.tsv` and the example files it lists |
 | `Aoc/Y2026/DayDD/Spec.lean`, `Proofs.lean` | `Spec.lean` is the only file to read (what "correct" means and the theorems that the solution is); `Proofs.lean` holds the proofs |
 | `lakefile.lean` | builds every day as its own module; `lean_exe day` builds one day's executable |
 | `bin/aoc` | the command-line helper |
 | `templates/day/` | what `aoc new` creates for a day: `Solution`, `Spec` and `Proofs` skeletons, laid out like day 1 |
 | `scripts/examples.py` | extracts the examples of a puzzle page into tests |
-| `inputs/` | inputs, examples, tests and submission logs, ignored by git (AoC policy) |
+| `inputs/YEAR/DD/` | your input (`input.txt`) and submission log (`submissions`), ignored by git (AoC policy) |
 
 Dependency: [Batteries](https://github.com/leanprover-community/batteries)
 (`BinaryHeap`, `RBMap`, etc.). `Std.HashMap` / `Std.HashSet` are in Lean core.

@@ -19,8 +19,8 @@ ${B}commands:${R}
   new [SEL]            scaffold Aoc/Y<year>/Day<DD>/ (Solution, Spec, Proofs from templates/day),
                        fetch its input and its examples
                        (nothing: today's puzzle, in December)
-  fetch [SEL]          download the inputs to inputs/<year>/<DD>.txt
-  examples [SEL]       extract the puzzle's examples into tests (inputs/<year>/<DD>.tests);
+  fetch [SEL]          download the inputs to inputs/<year>/<DD>/input.txt
+  examples [SEL]       extract the puzzle's examples into tests (Aoc/Y<year>/Day<DD>/tests/);
                        part 2's are added once part 1 is solved
   test [SEL]           run the example tests
   run [SEL]            run the example tests, then the parts on the input, with timings
@@ -192,9 +192,11 @@ skip() {
 
 label() { echo "$YEAR day $DAY${PART:+ part $PART}"; }
 
-input_path() { echo "inputs/$YEAR/$DD.txt"; }
-tests_path() { echo "inputs/$YEAR/$DD.tests"; }
-log_path() { echo "inputs/$YEAR/$DD.submissions"; }
+input_dir() { echo "inputs/$YEAR/$DD"; }
+input_path() { echo "$(input_dir)/input.txt"; }
+log_path() { echo "$(input_dir)/submissions"; }
+tests_dir() { echo "Aoc/Y$YEAR/Day$DD/tests"; }
+tests_path() { echo "$(tests_dir)/cases.tsv"; }
 day_module() { echo "Aoc.Y$YEAR.Day$DD.Solution"; }
 part_args() { [ -z "$PART" ] || echo "--part $PART"; }
 
@@ -255,12 +257,12 @@ do_new() {
 }
 
 # Extracts the examples of the puzzle page into tests (see scripts/examples.py).
-# The page is not kept: puzzle text, like inputs, must not be published.
+# The page is not kept: puzzle text, like inputs, must not be published (the tests may).
 do_examples() {
   local page cookie=()
   if have_session; then load_session; cookie=(--cookie "session=$AOC_SESSION"); fi
-  mkdir -p "inputs/$YEAR"
-  page=inputs/$YEAR/.$DD.page.tmp
+  mkdir -p "$(input_dir)" "$(tests_dir)"
+  page=$(input_dir)/.page.tmp
   if ! curl -sS --fail-with-body ${cookie[@]+"${cookie[@]}"} -A "$UA" \
       "https://adventofcode.com/$YEAR/day/$DAY" -o "$page" || [ ! -s "$page" ]; then
     rm -f "$page"
@@ -268,7 +270,7 @@ do_examples() {
     return 1
   fi
   local status=0
-  python3 -I scripts/examples.py "$page" "inputs/$YEAR" "$DD" ${OPT_FORCE:+--force} \
+  python3 -I scripts/examples.py "$page" "$(tests_dir)" ${OPT_FORCE:+--force} \
     | sed "s|^|${DIM}examples:${R} |" || status=$?
   rm -f "$page"
   return "$status"

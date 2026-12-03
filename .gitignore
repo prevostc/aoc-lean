@@ -1,6 +1,6 @@
 /.lake/
-# Inputs, examples and anything else from the puzzle text must not be published
-# (AoC policy): every such file goes in inputs/.
+# Inputs and the puzzle text must not be published (AoC policy): they go in inputs/.
+# The example tests (Aoc/Y*/Day*/tests/) are committed.
 /inputs/
 .DS_Store
 .claude
