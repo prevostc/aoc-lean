@@ -1,8 +1,10 @@
+import Aoc.Lib.Runner
+
 /-! # Day 3, first version
 
 The solution as first written: for each tree, scan the cells to its right (part 1) or the
 whole region to its right and below (part 2) for a second corner, then look up the other two.
-Same answers as `Solution.lean`, which is the faster rewrite with proofs. Not used by `aoc`. -/
+Same answers as `Solution.lean`, which is the faster rewrite with proofs. Run it with `aoc run 3 --manual`. -/
 
 namespace Aoc.Y2026.Day03.Manual
 
@@ -60,3 +62,5 @@ def part2 (input : String) : Nat := Id.run do
   return count
 
 end Aoc.Y2026.Day03.Manual
+
+def main : List String → IO UInt32 := Aoc.run Aoc.Y2026.Day03.Manual.part1 Aoc.Y2026.Day03.Manual.part2

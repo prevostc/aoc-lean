@@ -24,8 +24,9 @@ ${B}commands:${R}
                        part 2's are added once part 1 is solved
   test [SEL]           run the example tests
   run [SEL]            run the example tests, then the parts on the input, with timings
-  bench [SEL]          native optimized build (-O3 -march=native), benchmark on the input;
-                       records the median times in README.md (Benchmark results)
+  bench [SEL]          native optimized build (-O3 -march=native), benchmark on the input,
+                       the manual version (days with a Manual.lean) and then the solution;
+                       records the median times and speedups in README.md (Benchmarks)
   check [SEL]          build the days and list the theorems of their Spec.lean, each one
                        ✓ when its proof holds (no \`sorry\`): ok/ko per day; with a part,
                        only the theorems about it (one broken day doesn't stop the rest)
@@ -38,6 +39,7 @@ ${B}commands:${R}
 
 ${B}options:${R}
   -y, --year YEAR      puzzle year
+  -m, --manual         (test, run) use the day's Manual.lean instead of Solution.lean
   -i, --input FILE     (run, one day) use another input file
   -a, --answer ANSWER  (submit, one DAY.PART) submit this instead of running the solution
       --yes            (submit) don't ask for confirmation
@@ -114,6 +116,7 @@ default_year() {
 # Parses the command line into SELS (the selections) and OPT_* (options).
 parse_args() {
   SELS=() OPT_YEAR= OPT_INPUT= OPT_ANSWER= OPT_YES= OPT_RUNS= OPT_FORCE=
+  VERSION=Solution
   while [ $# -gt 0 ]; do
     case $1 in
       -y|--year)   [ $# -ge 2 ] || die "$1 needs a value"; OPT_YEAR=$2; shift 2 ;;
@@ -122,6 +125,7 @@ parse_args() {
       -n|--runs)   [ $# -ge 2 ] || die "$1 needs a value"; OPT_RUNS=$2; shift 2 ;;
       --yes)       OPT_YES=1; shift ;;
       --force)     OPT_FORCE=1; shift ;;
+      -m|--manual) VERSION=Manual; shift ;;
       -h|--help)   usage; exit 0 ;;
       -*)          die "unknown option: $1" ;;
       *)
@@ -190,19 +194,28 @@ skip() {
   exit 0
 }
 
-label() { echo "$YEAR day $DAY${PART:+ part $PART}"; }
+# VERSION is the file of the day that gets built and run: Solution or Manual.
+no_manual() { [ "$VERSION" = Solution ] || die "--manual is only for test and run$1"; }
+
+label() {
+  local v=
+  [ "$VERSION" = Solution ] || v=" (manual)"
+  echo "$YEAR day $DAY${PART:+ part $PART}$v"
+}
 
 input_dir() { echo "inputs/$YEAR/$DD"; }
 input_path() { echo "$(input_dir)/input.txt"; }
 log_path() { echo "$(input_dir)/submissions"; }
 tests_dir() { echo "Aoc/Y$YEAR/Day$DD/tests"; }
 tests_path() { echo "$(tests_dir)/cases.tsv"; }
-day_module() { echo "Aoc.Y$YEAR.Day$DD.Solution"; }
+version_path() { echo "Aoc/Y$YEAR/Day$DD/$VERSION.lean"; }
+day_module() { echo "Aoc.Y$YEAR.Day$DD.$VERSION"; }
 part_args() { [ -z "$PART" ] || echo "--part $PART"; }
 
 need_day_file() {
   [ -f "Aoc/Y$YEAR/Day$DD/Solution.lean" ] \
     || skip "no Aoc/Y$YEAR/Day$DD/Solution.lean (run: aoc new $DAY --year $YEAR)"
+  [ -f "$(version_path)" ] || skip "no $(version_path)"
 }
 need_input() {
   [ -e "$1" ] || skip "missing input $1 (run: aoc fetch $DAY --year $YEAR)"
@@ -292,7 +305,7 @@ day_test() {
 }
 
 cmd_bench() {
-  parse_args "$@"; expand_targets
+  parse_args "$@"; no_manual " (bench already runs both versions)"; expand_targets
   local status=0
   # Not `for_each ... || status=$?`: `||` would turn off `set -e` in every day.
   set +e; SPACED=1 for_each day_bench; status=$?; set -e
@@ -304,29 +317,33 @@ day_bench() {
   need_day_file
   local input; input=$(input_path)
   need_input "$input"
+  local status=0
+  VERSION=Manual
+  if [ -f "$(version_path)" ]; then
+    # A subshell, so that a broken manual version doesn't stop the solution's benchmark.
+    set +e; ( set -e; bench_version "$input" m ); status=$?; set -e
+    echo
+  fi
+  VERSION=Solution
+  bench_version "$input" ""
+  return "$status"
+}
+# Benchmarks $VERSION on an input and records it, under the README's columns PREFIX1/PREFIX2.
+bench_version() {
+  local input=$1 prefix=$2
   echo "${B}== $(label): benchmark ==${R} ${DIM}(native build: -O3 -march=native)${R}"
   local out=.lake/bench-$YEAR-$DD.out line results=()
   # shellcheck disable=SC2046
   lake -q -R -K "day=$(day_module)" -K bench=1 exe day $(part_args) --bench "${OPT_RUNS:-auto}" "$input" \
     | tee "$out"
   # The median of each part, as "PART=MEDIAN" words, into the README's results table.
-  while IFS= read -r line; do results+=("$line"); done < <(awk '
+  while IFS= read -r line; do results+=("$line"); done < <(awk -v prefix="$prefix" '
     /^Part [12]: / {p = substr($2, 1, 1)}
-    p && /median/ {m = $0; sub(/.*median /, "", m); sub(/ ·.*/, "", m); print p "=" m; p = ""}' "$out")
+    p && /median/ {m = $0; sub(/.*median /, "", m); sub(/ ·.*/, "", m); print prefix p "=" m; p = ""}' "$out")
   rm -f "$out"
   [ ${#results[@]} -gt 0 ] || return 0
-  python3 -I scripts/bench_readme.py README.md "$YEAR" "$DAY" "$(machine)" "${results[@]}"
+  python3 -I scripts/bench_readme.py README.md "$YEAR" "$DAY" "${results[@]}"
   info "README.md: benchmark results updated"
-}
-
-# A short name for this machine's CPU, for the benchmark results.
-machine() {
-  local m=
-  m=$(sysctl -n machdep.cpu.brand_string 2>/dev/null) \
-    || m=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo 2>/dev/null | head -1) || true
-  [ -n "$m" ] || m=$(lscpu 2>/dev/null | sed -n 's/^Model name:[[:space:]]*//p' | head -1) || true
-  [ -n "$m" ] || m=$(uname -sm)
-  echo "$m" | sed -e 's/([^)]*)//g' -e 's/  */ /g' -e 's/|/-/g' -e 's/^ //' -e 's/ $//'
 }
 
 do_fetch() {
@@ -358,7 +375,7 @@ day_run() { run_day "${OPT_INPUT:-$(input_path)}"; }
 
 # Builds each day and shows, theorem by theorem, which parts of its Spec.lean hold.
 cmd_check() {
-  parse_args "$@"; expand_targets
+  parse_args "$@"; no_manual ""; expand_targets
   CHECK_TMP=$(mktemp "${TMPDIR:-/tmp}/aoc-check.XXXXXX")
   local status=0
   set +e; for_each day_check; status=$?; set -e
@@ -435,7 +452,7 @@ day_check() {
 }
 
 cmd_submit() {
-  parse_args "$@"; expand_targets
+  parse_args "$@"; no_manual ""; expand_targets
   if [ -n "$OPT_ANSWER" ]; then
     [ ${#TARGETS[@]} = 1 ] && [[ ${TARGETS[0]} == *[12] ]] \
       || die "--answer needs exactly one DAY.PART (e.g. aoc submit 5.2 --answer 42)"

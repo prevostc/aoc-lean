@@ -1,8 +1,10 @@
+import Aoc.Lib.Runner
+
 /-! # Day 2, first version
 
 The solution as first written: a 128×128 table of move costs for part 1, and per-colour
 counts with a correction for the last colour present for part 2. Same answers as
-`Solution.lean`, which is the faster byte-loop rewrite. Not used by `aoc`. -/
+`Solution.lean`, which is the faster byte-loop rewrite. Run it with `aoc run 2 --manual`. -/
 
 namespace Aoc.Y2026.Day02.Manual
 
@@ -52,3 +54,5 @@ def part2 (input : String) : Nat :=
   total - fix
 
 end Aoc.Y2026.Day02.Manual
+
+def main : List String → IO UInt32 := Aoc.run Aoc.Y2026.Day02.Manual.part1 Aoc.Y2026.Day02.Manual.part2
