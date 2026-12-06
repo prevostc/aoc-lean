@@ -14,17 +14,6 @@ def Light (lines : List Line) (i : Nat) : Prop :=
 def Linked (lines : List Line) (i j : Nat) : Prop :=
   ∃ a bs, (a, bs) ∈ lines ∧ (a = i ∧ j ∈ bs ∨ a = j ∧ i ∈ bs)
 
-/-! The grid, drawn in any orientation, as a list of rows:
-
-```
-4--9--2        [[4, 9, 2],
-|  |  |         [1, 6, 5],
-1--6--5    =    [3, 8, 7]]
-|  |  |
-3--8--7
-```
--/
-
 def At (rows : List (List Nat)) (left top : Int) (i : Nat) (x y : Int) : Prop :=
   ∃ c r : Nat, (∃ row, rows[r]? = some row ∧ row[c]? = some i) ∧ x = left + c ∧ y = top + r
 

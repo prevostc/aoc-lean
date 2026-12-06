@@ -1,8 +1,10 @@
 # Day 6: how `Solution.lean` works, and why it is correct
 
-The puzzle gives the wires of a square grid of lights, with the ids scrambled. Part 1 asks for the
-id of the middle light. Part 2 asks where light 2026 sits, in a frame fixed by the positions of
-lights 1, 2 and 3. Nothing says where any light is, nor how the grid is turned or flipped.
+The puzzle gives the wires of a square grid of lights, with the ids scrambled. Nothing says where
+any light is, nor how the grid is turned or flipped.
+
+- **Part 1:** the id of the middle light.
+- **Part 2:** the puzzle gives the positions of lights 1, 2 and 3 on the plane; where is light 2026?
 
 | | `Manual.lean` | `Solution.lean` |
 |---|---|---|
@@ -13,82 +15,84 @@ lights 1, 2 and 3. Nothing says where any light is, nor how the grid is turned o
 
 Timings are medians from `aoc bench 6` (native, `-O3`).
 
-## The idea in one picture
-
-On a grid, the length of the shortest wire path between two lights is their Manhattan distance.
-So distances to two well-chosen corners are enough to recover coordinates.
-
-```
- a ─────── side ─────── b          a = a corner (degree 2)
- │                      │          b = the nearest other corner
- │          ·           │          side = N - 1 = dist(a, b)
- │       middle         │
- │    dA = dB = side    │          for a light v at column s, row t (in a's frame):
- │                      │            dA = s + t
- c                      d            dB = (side - s) + t
-```
-
-Solving these two equations for `s` and `t`:
-
-```
-s = (dA - dB + side) / 2
-t = (dA + dB - side) / 2
-```
-
-The middle light is the only one with `dA = dB = side`: `s = side / 2` and `t = side / 2`.
-
-## Pipeline
+# The algorithm
 
 ```mermaid
 flowchart LR
-  A["input text<br/>(bytes)"] --> B["readEdges<br/>flat edge array"]
-  B --> C["ofEdges<br/>adjacency arrays,<br/>no duplicates"]
-  C --> D["firstCorner<br/>nearestCorner<br/>(degree = 2)"]
-  D --> E["bfs from a<br/>bfs from b<br/>(dA, dB)"]
-  E --> F1["firstMiddle<br/>dA = dB = side"]
-  E --> F2["Frame.s, Frame.t<br/>coordinates"]
-  F2 --> G["locate<br/>try the 8 turns"]
-  F1 --> P1(["part1"])
-  G --> P2(["part2"])
+  A["input text<br/>(bytes)"] --> B["parse<br/>adjacency arrays"]
+  B --> C["frame<br/>corners a, b<br/>BFS dA, dB"]
+  C --> P1["part 1<br/>firstMiddle"]
+  C --> P2["part 2<br/>Frame.s, Frame.t<br/>then locate"]
 ```
 
-| Function | Role |
-|---|---|
-| `readEdges` | One pass over the bytes (`IntAscii.foldTokens2`). A number ended by `-` is the key of its line; every other number is pushed with the key. A line `5-7,6,2` gives `5,7  5,6  5,2`. |
-| `ofEdges` (`link`, `buildFrom`) | Inserts each edge both ways into `Array (Array Nat)`, skipping duplicates. |
-| `parse` | `adj[i]` is the neighbours of light `i`; ids that never appear get `#[]`. |
-| `bfs adj s` | Level-by-level search. `scanNbrs` and `scanLevel` are its two inner loops. Unreached lights keep `adj.size` as "infinity". |
-| `firstCorner`, `nearestCorner` | A corner is a light with exactly two neighbours. `b` is the corner of least `dA`, other than `a`. |
-| `Frame` | `a`, `b`, `dA`, `dB`. This is all part 2 needs. |
-| `firstMiddle` | First light with `dA = dB = side`. |
-| `Frame.s`, `Frame.t` | The two formulas above. |
-| `turns` | The 8 ways to rotate or flip the frame. |
-| `locate` | Finds the one turn that sends lights 1, 2, 3 to their given positions, then places light `q`. |
+## Common steps: parse, corners, distances
 
-## Part 2: from the frame of `a` to the puzzle's frame
+1. **Parse.** `readEdges` reads the numbers in one pass over the bytes (`IntAscii.foldTokens2`): a
+   number ended by `-` is the key of its line, every other number is pushed with the key, so a
+   line `5-7,6,2` gives the edges `5-7`, `5-6`, `5-2`. `ofEdges` inserts each edge both ways into
+   `adj : Array (Array Nat)`, without duplicates.
+2. **Corners.** A corner is a light with exactly two neighbours. `a` is the first corner (by id).
+   `b` is the corner other than `a` with the smallest distance to `a`, found with a first BFS.
+3. **Distances.** `dA` and `dB` are the BFS distances from `a` and from `b`. `bfs` works level by
+   level; an unreached light keeps `adj.size` as its distance.
 
-`Frame.s` and `Frame.t` put `a` at `0,0` and `b` at `side,0`. The puzzle's frame is some rotation
-or reflection of that, plus a shift. There are 8 rotations and reflections (`turns`). For each one,
-light `k` lands at
+On a grid the shortest wire path between two lights is their Manhattan distance, so `dA` and `dB`
+give coordinates in a frame of our own (`a` at `(0, 0)`, `b` at `(side, 0)`, `side = N - 1`):
 
 ```
-place k = p1 + (s k - s 1) * u + (t k - t 1) * w
+ a ─────── side ─────── b          light v at column s, row t:
+ │                      │            dA = s + t
+ │       middle         │            dB = (side - s) + t
+ │    dA = dB = side    │
+ c                      d          hence
+                                     s = (dA - dB + side) / 2      (Frame.s)
+                                     t = (dA + dB - side) / 2      (Frame.t)
 ```
 
-where `p1` is where light 1 must be, and `(u, w)` is the turn. `locate` keeps the first turn for
-which lights 2 and 3 also land on their anchors, and returns the position of the wanted light.
+## Part 1: the middle light
 
-Two facts make this safe:
+The middle is at `s = t = side / 2`, which is the only light with `dA = dB = side`.
+`firstMiddle` scans the lights by id and returns the first one that has neighbours and
+`dA = dB = side`.
 
-- `orient` (in `Parts.lean`) proves that the true layout is one of the 8 turns of the frame of
-  `a` and `b`. It splits on which side of the grid each corner is on and lets `omega` close each
-  case.
-- `locate_spec` (in `Locate.lean`) proves that the turn `find?` picks gives the same place for
-  every light as the true turn. For the real anchors (47,30), (29,59), (56,35) the check reduces
-  to a determinant of ±351, which is non-zero, so two different turns can never both match.
-  Lean proves it by `omega` over the 64 pairs of turns.
+## Part 2: where is light 2026?
 
-## What is proved
+The puzzle's plane differs from our frame `(s, t)` by a shift and by one of 8 symmetries of the
+square (4 rotations, 4 mirrors). Part 2 finds both from the known lights 1, 2, 3.
+
+1. **The shift.** Measure from light 1, which the puzzle puts at `p1`:
+
+   ```
+   place k = p1 + (s k - s 1) * u + (t k - t 1) * w        (Frame.place)
+   ```
+
+   `(u, w)` says where one step of `s` and one step of `t` go. It is one of the 8 `turns`:
+   `u` and `w` are two perpendicular unit steps, `(±1,0)` with `(0,±1)`, or `(0,±1)` with `(±1,0)`.
+
+2. **The symmetry.** `locate` tries the 8 turns in order and keeps the first for which
+   `place 2 = p2` and `place 3 = p3`; it returns `place q` for the wanted light. Light 2 alone can
+   fit two turns when it sits on a mirror axis of the frame; light 3 breaks the tie. For the real
+   anchors `(47,30)`, `(29,59)`, `(56,35)`, the vectors `p2 - p1 = (-18,29)` and
+   `p3 - p1 = (9,5)` have cross product `-18 * 5 - 29 * 9 = -351`, which is not zero, so they are
+   not in line and exactly one turn matches.
+
+**Example** (the puzzle's 3×3). The corners are 2, 3, 4, 7. `a = 2`; the corners 4 and 7 are both at
+distance 2 and the first is kept, so `b = 4`, `side = 2`. Our frame:
+
+```
+          s=0  s=1  s=2
+   t=0     2    9    4
+   t=1     5    6    1          part 1: light 6 is the middle
+   t=2     7    8    3
+```
+
+The example gives lights 1, 2, 3 at `(11,20)`, `(10,22)`, `(12,20)` and asks for light 7. Light 1
+is at `(2,1)` in our frame, so lights 2 and 3 are at `(-2,-1)` and `(0,1)` from it, and must land at
+`(-1,2)` and `(1,0)` from `p1`. Only `u = (0,-1)`, `w = (1,0)` does it: a light at `(s, t)` from
+light 1 lands at `(t, -s)` from `p1`. Light 7 is at `(-2,1)` from light 1, so it lands at
+`(11,20) + (1,2) = (12,22)`, the answer of the example test.
+
+# The proof
 
 `Spec.lean` states two theorems (`part1_correct`, `part2_correct`). Their statements are frozen;
 the only edit was replacing `by sorry` by `by from_proofs1` / `by from_proofs2`, two macros that
@@ -114,29 +118,39 @@ flowchart TD
   Defs --> Sol
 ```
 
-An arrow means "imports".
+An arrow means "imports". The proof is built around three ideas.
 
-The proof is built around three ideas.
+1. **A model of the grid** (`Model.lean`). A `Model` is the grid seen as a function `g c r` (the
+   light at column `c`, row `r`) with three facts: it hits every light, it is injective, and two
+   lights are linked exactly when their cells are one step apart. Any `Layout` from the Spec gives
+   a `Model` (`Layout.model`).
+2. **The BFS is the Manhattan distance** (`Bfs.lean`, `Frame.lean`). `bfs_get` is a generic theorem:
+   if a function `D` satisfies a few local properties (zero at the source, each neighbour differs
+   by at most one, each non-source light has a neighbour one closer), then `bfs adj s` equals `D`
+   everywhere. It is applied with `D` the Manhattan distance in the model.
+3. **The rest is arithmetic.** With `dA` and `dB` known, a light has two neighbours exactly when its
+   cell is a corner (`size_two_iff`), and `s`, `t` recover the cell (`frame_spec`). All of these
+   are closed by `omega` after a case split on the literal values.
 
-1. A `Model` is the grid seen as a function `g c r` (the light at column `c`, row `r`) with three
-   facts: it hits every light, it is injective, and two lights are linked exactly when their cells
-   are one step apart. Any `Layout` from the Spec gives a `Model` (`Layout.model`).
-2. `bfs_get` is a generic theorem. If a function `D` satisfies a few local properties (zero at the
-   source, each neighbour differs by at most one, each non-source light has a neighbour one
-   closer), then `bfs adj s` equals `D` everywhere. It is applied with `D` being the Manhattan
-   distance in the model.
-3. With `dA` and `dB` known to be Manhattan distances, everything else is arithmetic: a light has
-   two neighbours exactly when its cell is a corner (`size_two_iff`), the middle is the cell with
-   `dA = dB = side` (`middle_spec`), and `s`, `t` recover the cell (`frame_spec`). All of these are
-   closed by `omega`, after a case split on the literal values.
+**Part 1.** `middle_spec`: the cell `(N/2, N/2)` has `dA = dB = side`, and no other cell does, so
+`firstMiddle` returns it.
 
-Parsing is proved separately (`parse_adj`): `IntAscii.foldTokens2_eq` shows the byte loop is a
-fold over the plain list of tokens, the text printed from the lines is shown to give the tokens
-`a-`, `b,`, `c` and so on, and `ofEdges_spec` turns the pairs into `Adj lines (parse input)`,
-meaning the right size, the right neighbours and no duplicates.
+**Part 2.** Two facts make `locate` safe:
 
-Two facts about any layout of the same input are also proved, so the odd-side assumption of the
-Spec is enough: all layouts have the same side `N`, and `N` is odd and at least 3.
+- `orient` (`Parts.lean`): whatever the real layout is, it is one of the 8 turns of our frame. The
+  proof splits on which side of the grid each of the corners `a` and `b` is on (their column and
+  row are in `{0, N-1}`: 16 cases, 8 of them impossible) and gives the turn for each.
+- `locate_spec` (`Locate.lean`): if the true turn puts lights 2 and 3 on the anchors, the turn
+  `find?` picks gives the same place to every light. This is the uniqueness argument above, done
+  by `omega` over the 64 pairs of turns.
+
+**Parsing.** `parse_adj`: `IntAscii.foldTokens2_eq` shows the byte loop is a fold over the plain
+list of tokens, the text printed from the lines is shown to give the tokens `a-`, `b,`, `c` and so
+on, and `ofEdges_spec` turns the pairs into `Adj lines (parse input)`: the right size, the right
+neighbours, no duplicates.
+
+**Layouts.** All layouts of the same input have the same side `N`, and `N` is odd and at least 3,
+so the odd-side assumption of the Spec is enough.
 
 ## What is not proved, or only tested
 
