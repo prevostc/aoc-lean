@@ -1,8 +1,9 @@
 FROM mcr.microsoft.com/devcontainers/base:ubuntu-24.04
 
 # python3: used by `aoc` to extract the examples from the puzzle page.
+# z3: the SMT solver some days call (2026 day 7, part 2).
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends python3 \
+    && apt-get install -y --no-install-recommends python3 z3 \
     && rm -rf /var/lib/apt/lists/*
 
 # elan (the Lean version manager). The actual toolchain is pinned by

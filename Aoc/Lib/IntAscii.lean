@@ -14,6 +14,9 @@ allocated per number), with the theorems that say what it reads.
   then rewrite with the theorem.
 * `nums`, `foldNats` and `natArray` are the same without the terminators, for the common case of
   a text where only the numbers matter (`foldNats_eq`, `natArray_toList`, `length_nums_le`).
+* `intTokens`, `foldIntTokens`, `ints`, `foldInts` and `intArray` are the same with signs: a `-`
+  right before a number makes it negative (`foldIntTokens_eq`, `foldInts_eq`, `intArray_toList`).
+  `foldSliceInts` and `sliceInts` read them from the characters of a `String.Slice`, without a copy.
 * The last theorems say what `tokens` reads from text written with `toString`
   (`tokens_number_sep`, `tokens_number_end`, `string_bytes`). With them one proves a reader
   correct for a format by induction on the structure the text was printed from.
@@ -26,7 +29,7 @@ IntAscii.foldTokens2 keyStep edgesStep 0 #[] input.toUTF8     -- numbers and wha
 ```
 `toUTF8` copies the text once into a `ByteArray`, which is cheap next to the pass itself.
 
-Only runs of digits count: a `-` sign, spaces, newlines, letters are separators. A number is read
+Only runs of digits count (outside the signed readers): a `-` sign, spaces, newlines, letters are separators. A number is read
 in full, however long (`Nat` has no overflow). Only the first non-digit byte after a number is
 kept as its terminator: in `12,\n7` the token of 12 ends with `,` and the `\n` is dropped. A format
 with such sequences needs another reader.
@@ -245,6 +248,136 @@ theorem length_tokens_le (bytes : ByteArray) : (tokens bytes).length ≤ bytes.s
 /-- There are never more numbers than bytes plus one. -/
 theorem length_nums_le (bytes : ByteArray) : (nums bytes).length ≤ bytes.size + 1 := by
   simpa [nums] using length_tokens_le bytes
+
+/-! ## Signed numbers
+
+The same, where a `-` right before a run of digits makes it negative: `-161` is `-161`, and
+`3-4` is `3` (ended by `-`) then `-4`. Any other byte before the digits, `+` included, leaves
+the number positive. -/
+
+/-- `n`, negated if `neg`. -/
+@[inline] def signed (neg : Bool) (n : Nat) : Int := if neg then -(n : Int) else n
+
+/-- Specification. As `tokensAux`, with `neg`: the byte before the number being read (or the
+next one, outside a number) is `-` (45). -/
+def intTokensAux : List UInt8 → Nat → Bool → Bool → List (Int × UInt8)
+  | [], cur, inNum, neg => if inNum then [(signed neg cur, 10)] else []
+  | b :: bs, cur, inNum, neg =>
+    if b - 48 < 10 then intTokensAux bs (cur * 10 + (b - 48).toNat) true neg
+    else if inNum then (signed neg cur, b) :: intTokensAux bs 0 false (b == 45)
+    else intTokensAux bs 0 false (b == 45)
+
+/-- The signed tokens of a byte string: its maximal runs of ASCII digits, read in decimal,
+negative after a `-`, each with the byte that ends it. -/
+def intTokens (bytes : ByteArray) : List (Int × UInt8) :=
+  intTokensAux bytes.data.toList 0 false false
+
+/-- Folds `f` over the signed tokens of `bytes[i:]`: `foldTokensFrom` with the sign. -/
+@[specialize] def foldIntTokensFrom {α : Type} (f : α → Int → UInt8 → α) (bytes : ByteArray)
+    (i cur : Nat) (inNum neg : Bool) (acc : α) : α :=
+  if h : i < bytes.size then
+    let b := bytes[i]
+    let d := b - 48
+    if d < 10 then foldIntTokensFrom f bytes (i + 1) (cur * 10 + d.toNat) true neg acc
+    else if inNum then foldIntTokensFrom f bytes (i + 1) 0 false (b == 45) (f acc (signed neg cur) b)
+    else foldIntTokensFrom f bytes (i + 1) 0 false (b == 45) acc
+  else if inNum then f acc (signed neg cur) 10 else acc
+termination_by bytes.size - i
+
+/-- Folds `f` over the signed tokens of `bytes`, left to right: `f acc number terminator`. -/
+@[inline] def foldIntTokens {α : Type} (f : α → Int → UInt8 → α) (init : α)
+    (bytes : ByteArray) : α :=
+  foldIntTokensFrom f bytes 0 0 false false init
+
+/-- The loop is the specification, from any position and any state. -/
+theorem foldIntTokensFrom_eq {α : Type} (f : α → Int → UInt8 → α) (bytes : ByteArray)
+    (i cur : Nat) (inNum neg : Bool) (acc : α) :
+    foldIntTokensFrom f bytes i cur inNum neg acc =
+      (intTokensAux (bytes.data.toList.drop i) cur inNum neg).foldl
+        (fun a t => f a t.1 t.2) acc := by
+  induction i, cur, inNum, neg, acc using foldIntTokensFrom.induct (f := f) (bytes := bytes) with
+  | case1 i cur inNum neg acc h b d hd ih =>
+    have hd' : bytes[i] - 48 < 10 := hd
+    rw [foldIntTokensFrom, dite_eq_left h, drop_cons bytes i h]
+    simp only [intTokensAux, hd', ↓reduceIte]
+    exact ih
+  | case2 i cur neg acc h b d hd ih =>
+    have hd' : ¬ bytes[i] - 48 < 10 := hd
+    rw [foldIntTokensFrom, dite_eq_left h, drop_cons bytes i h]
+    simp only [intTokensAux, hd', ↓reduceIte]
+    rw [ih]
+    rfl
+  | case3 i cur inNum neg acc h b d hd hn ih =>
+    have hd' : ¬ bytes[i] - 48 < 10 := hd
+    rw [foldIntTokensFrom, dite_eq_left h, drop_cons bytes i h]
+    simp only [intTokensAux, hd', ↓reduceIte, hn]
+    simpa using ih
+  | case4 i cur neg acc h =>
+    rw [foldIntTokensFrom, dite_eq_right h,
+      List.drop_of_length_le (by simpa using Nat.le_of_not_lt h)]
+    simp [intTokensAux]
+  | case5 i cur inNum neg acc h hn =>
+    rw [foldIntTokensFrom, dite_eq_right h,
+      List.drop_of_length_le (by simpa using Nat.le_of_not_lt h)]
+    simp [intTokensAux, hn]
+
+/-- `foldIntTokens` is `List.foldl` over the specification. -/
+theorem foldIntTokens_eq {α : Type} (f : α → Int → UInt8 → α) (init : α) (bytes : ByteArray) :
+    foldIntTokens f init bytes = (intTokens bytes).foldl (fun a t => f a t.1 t.2) init := by
+  unfold foldIntTokens intTokens
+  rw [foldIntTokensFrom_eq, List.drop_zero]
+
+/-- The signed numbers of a byte string. -/
+def ints (bytes : ByteArray) : List Int := (intTokens bytes).map Prod.fst
+
+/-- Folds `f` over the signed numbers of `bytes`, left to right. -/
+@[inline] def foldInts {α : Type} (f : α → Int → α) (init : α) (bytes : ByteArray) : α :=
+  foldIntTokens (fun acc n _ => f acc n) init bytes
+
+/-- The signed numbers of `bytes`, as an array. -/
+@[inline] def intArray (bytes : ByteArray) : Array Int :=
+  foldInts (fun a n => a.push n) #[] bytes
+
+/-- `foldInts` is `List.foldl` over the specification. -/
+theorem foldInts_eq {α : Type} (f : α → Int → α) (init : α) (bytes : ByteArray) :
+    foldInts f init bytes = (ints bytes).foldl f init := by
+  unfold foldInts ints
+  rw [foldIntTokens_eq, List.foldl_map]
+
+/-- `intArray` lists exactly the signed numbers of the specification, in order. -/
+theorem intArray_toList (bytes : ByteArray) : (intArray bytes).toList = ints bytes := by
+  have key : ∀ (l : List Int) (a : Array Int),
+      (l.foldl (fun a n => a.push n) a).toList = a.toList ++ l := by
+    intro l
+    induction l with
+    | nil => simp
+    | cons x xs ih => intro a; simp [List.foldl]
+  unfold intArray
+  rw [foldInts_eq, key]
+  simp
+
+/-! ## Signed numbers of a slice
+
+The same reading, straight from the characters of a `String.Slice`, for a short piece of a
+line: no copy to a `ByteArray`. The state is a tuple, allocated per character, which is fine for
+a few characters but not for a whole input (use `foldInts` there). No theorems yet. -/
+
+/-- One character of `foldSliceInts`: the state is `(acc, cur, inNum, neg)`, as in
+`foldIntTokensFrom`. -/
+@[inline] def sliceIntStep {α : Type} (f : α → Int → α) :
+    α × Nat × Bool × Bool → Char → α × Nat × Bool × Bool
+  | (acc, cur, inNum, neg), c =>
+    if c.isDigit then (acc, cur * 10 + (c.toNat - 48), true, neg)
+    else (if inNum then f acc (signed neg cur) else acc, 0, false, c == '-')
+
+/-- Folds `f` over the signed numbers of `s`, left to right. -/
+@[inline] def foldSliceInts {α : Type} (f : α → Int → α) (init : α) (s : String.Slice) : α :=
+  let (acc, cur, inNum, neg) := s.foldl (sliceIntStep f) (init, 0, false, false)
+  if inNum then f acc (signed neg cur) else acc
+
+/-- The signed numbers of `s`, as an array. -/
+@[inline] def sliceInts (s : String.Slice) : Array Int :=
+  foldSliceInts (fun a n => a.push n) #[] s
 
 /-! ## Reading what `toString` wrote -/
 

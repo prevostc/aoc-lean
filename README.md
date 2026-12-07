@@ -25,6 +25,7 @@ Median time on my input, native build. FSDD (formal spec driven development) is
 <tr><td align="right">2026</td><td align="right">4</td><td align="right" style="border-left:1px solid gray">796.6 µs</td><td align="right">3.9 ms</td><td align="right" style="border-left:1px solid gray">119.5 µs</td><td align="right">101.1 µs</td><td align="right" style="border-left:1px solid gray">6.7×</td><td align="right">38.6×</td></tr>
 <tr><td align="right">2026</td><td align="right">5</td><td align="right" style="border-left:1px solid gray">9.0 µs</td><td align="right">1.9 ms</td><td align="right" style="border-left:1px solid gray">1.4 µs</td><td align="right">115.8 µs</td><td align="right" style="border-left:1px solid gray">6.4×</td><td align="right">16.4×</td></tr>
 <tr><td align="right">2026</td><td align="right">6</td><td align="right" style="border-left:1px solid gray">1.3 ms</td><td align="right">129.2 ms</td><td align="right" style="border-left:1px solid gray">186.4 µs</td><td align="right">186.5 µs</td><td align="right" style="border-left:1px solid gray">7.0×</td><td align="right">692.8×</td></tr>
+<tr><td align="right">2026</td><td align="right">7</td><td align="right" style="border-left:1px solid gray">662.7 µs</td><td align="right">50.4 ms</td><td align="right" style="border-left:1px solid gray">218.2 µs</td><td align="right">812.7 µs</td><td align="right" style="border-left:1px solid gray">3.0×</td><td align="right">62.0×</td></tr>
 </tbody>
 </table>
 <!-- bench:end -->
