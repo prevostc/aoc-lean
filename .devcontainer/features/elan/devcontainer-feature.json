@@ -1,0 +1,17 @@
+{
+  "id": "elan",
+  "version": "1.0.0",
+  "name": "elan",
+  "description": "Install elan (Lean's toolchain manager) and its lean and lake proxies, a pinned release, checksum-verified; the toolchains themselves go to ELAN_HOME, installed on demand from each project's lean-toolchain",
+  "documentationURL": "https://github.com/leanprover/elan",
+  "options": {
+    "version": {
+      "type": "string",
+      "default": "4.5.0",
+      "description": "elan release to install from GitHub"
+    }
+  },
+  "installsAfter": [
+    "ghcr.io/devcontainers/features/common-utils"
+  ]
+}

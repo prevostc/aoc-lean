@@ -3,12 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# The elan volume is empty on first creation: reinstall elan into it if needed.
-if ! command -v elan >/dev/null 2>&1; then
-  curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
-    | sh -s -- -y --default-toolchain none --no-modify-path
-fi
-
+# elan comes with the image (.devcontainer/features/elan), the toolchain into its volume (ELAN_HOME).
 elan toolchain install "$(cat lean-toolchain)"
 lake update
 # Build every day; a broken day must not make the container creation fail.
