@@ -1,0 +1,7 @@
+# PART<TAB>EXAMPLE_FILE<TAB>EXPECTED, the file relative to this one. Started by `aoc new` /
+# `aoc examples` from the puzzle text (heuristic: check it). Edit freely.
+1	1.ex1.txt	290521
+1	1.ex2.txt	50104
+1	1.ex3.txt	1853455
+2	1.ex1.txt	662985
+2	1.ex3.txt	2663193
