@@ -26,10 +26,18 @@ def Grid.init (x y : Nat) (f : Pos → α) : Grid α := ⟨x, y, Array.ofFn (n :
 def Grid.idx (g : Grid α) (p : Pos) : Option Nat :=
   if 0 ≤ p.x && p.x < g.x_max && 0 ≤ p.y && p.y < g.y_max then some (p.y * g.x_max + p.x).toNat else none
 def Grid.get (g : Grid α) (p : Pos) : Option α := g.idx p >>= (g.data[·]?)
+/-- Like `get`, for a `p` known to be in the grid (panics otherwise). -/
+def Grid.get! [Inhabited α] (g : Grid α) (p : Pos) : α := (g.get p).get!
 def Grid.set (g : Grid α) (p : Pos) (v : α) : Grid α := match g.idx p with
   | some i => { g with data := g.data.set! i v }
   | none => g
 def Grid.map (f : α → β) (g : Grid α) : Grid β := ⟨g.x_max, g.y_max, g.data.map f⟩
+/-- Every cell with its position, row by row. -/
+def Grid.cells (g : Grid α) : Array (Pos × α) :=
+  g.data.mapIdx fun i v => (⟨i % g.x_max, i / g.x_max⟩, v)
+/-- The cells whose value satisfies `f`, with their position, row by row. -/
+def Grid.filter (f : α → Bool) (g : Grid α) : Array (Pos × α) :=
+  g.cells.filter (f ·.2)
 
 instance [Monad m] : ForIn m (Grid α) (Pos × α) where
   forIn g init f := do

@@ -52,5 +52,8 @@ def manhattan (a b : Pos) : Nat := (a.x - b.x).natAbs + (a.y - b.y).natAbs
 def cw (a : Pos) : Pos := ⟨-a.y, a.x⟩
 def ccw (a : Pos) : Pos := ⟨a.y, -a.x⟩
 
+/-- Half turn: `N.opposite = S`, `E.opposite = W`. -/
+def opposite (a : Pos) : Pos := -a
+
 end Pos
 end Aoc
