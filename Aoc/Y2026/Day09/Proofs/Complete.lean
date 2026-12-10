@@ -135,6 +135,7 @@ theorem next_bit_allB : ∀ s < 6, ∀ b1 < 4, ∀ b2 < 4,
     (!(decide (b1 ≠ b2) && (dirBits s).testBit b1 && (dirBits s).testBit b2) ||
       (popcount (dirBits s &&& (15 ^^^ (1 <<< b1))) == 1 &&
         lowBit (dirBits s &&& (15 ^^^ (1 <<< b1))) == b2)) = true := by
+  simp only [popcount_eq, lowBit_eq]
   decide
 
 theorem next_bit_all (s : Nat) (hs : s < 6) (b1 : Nat) (h1 : b1 < 4) (b2 : Nat) (h2 : b2 < 4)

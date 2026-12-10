@@ -33,35 +33,53 @@ theorem drop_shrink {D D' : Array Nat} {c dc : Nat} {ch : Bool} (e : drop D c dc
         rw [Nat.testBit_and] at h; simp only [Bool.and_eq_true] at h; exact h.1
       · exact h
 
-theorem cutChains_shrink (w H total n a : Nat) (D : Array Nat) (seen : Array Bool) (changed : Bool)
-    (D' : Array Nat) (seen' : Array Bool) (ch : Bool)
-    (e : cutChains w H total n a D seen changed = some (D', seen', ch)) :
+theorem cutEnd_shrink (w H total n a : Nat) (D : Array Nat) (seen : Array Bool)
+    (changed : Array Nat) (D' : Array Nat) (seen' : Array Bool) (ch : Array Nat)
+    (e : cutEnd w H total n a D seen changed = some (D', seen', ch)) :
     BitsLe D' D ∧ D'.size = D.size := by
-  rw [cutChains] at e
+  unfold cutEnd at e
+  simp only at e
   split at e
-  · simp only at e
-    split at e
-    · exact cutChains_shrink w H total n (a + 1) D seen changed D' seen' ch e
-    · split at e
-      · exact cutChains_shrink w H total n (a + 1) D seen changed D' seen' ch e
-      · split at e
-        · exact cutChains_shrink w H total n (a + 1) D _ changed D' seen' ch e
-        · split at e
-          · exact cutChains_shrink w H total n (a + 1) D _ changed D' seen' ch e
-          · split at e
-            · simp at e
-            · rename_i D1 ch1 hd1
-              split at e
-              · simp at e
-              · rename_i D2 ch2 hd2
-                obtain ⟨h1, s1⟩ := drop_shrink hd1
-                obtain ⟨h2, s2⟩ := drop_shrink hd2
-                obtain ⟨h3, s3⟩ := cutChains_shrink w H total n (a + 1) D2 _ _ D' seen' ch e
-                exact ⟨bitsLe_trans h3 (bitsLe_trans h2 h1), by rw [s3, s2, s1]⟩
   · cases e; exact ⟨bitsLe_refl _, rfl⟩
-termination_by n - a
+  · split at e
+    · cases e; exact ⟨bitsLe_refl _, rfl⟩
+    · split at e
+      · cases e; exact ⟨bitsLe_refl _, rfl⟩
+      · split at e
+        · cases e; exact ⟨bitsLe_refl _, rfl⟩
+        · split at e
+          · simp at e
+          · rename_i D1 ch1 hd1
+            split at e
+            · simp at e
+            · rename_i D2 ch2 hd2
+              cases e
+              obtain ⟨h1, s1⟩ := drop_shrink hd1
+              obtain ⟨h2, s2⟩ := drop_shrink hd2
+              exact ⟨bitsLe_trans h2 h1, by rw [s2, s1]⟩
 
-theorem cut_shrink {w H total : Nat} {D D' : Array Nat} {ch : Bool} (e : cut w H total D = some (D', ch)) :
+theorem cutChains_shrink (w H total n : Nat) :
+    ∀ (as : List Nat) (D : Array Nat) (seen : Array Bool) (changed : Array Nat)
+      (D' : Array Nat) (seen' : Array Bool) (ch : Array Nat),
+      cutChains w H total n as D seen changed = some (D', seen', ch) →
+      BitsLe D' D ∧ D'.size = D.size := by
+  intro as
+  induction as with
+  | nil => intro D seen changed D' seen' ch e; simp only [cutChains] at e; cases e;
+           exact ⟨bitsLe_refl _, rfl⟩
+  | cons a as ih =>
+    intro D seen changed D' seen' ch e
+    simp only [cutChains] at e
+    split at e
+    · split at e
+      · simp at e
+      · rename_i D1 seen1 ch1 h1
+        obtain ⟨b1, s1⟩ := cutEnd_shrink _ _ _ _ _ _ _ _ _ _ _ h1
+        obtain ⟨b2, s2⟩ := ih _ _ _ _ _ _ e
+        exact ⟨bitsLe_trans b2 b1, by rw [s2, s1]⟩
+    · exact ih _ _ _ _ _ _ e
+
+theorem cut_shrink {w H total : Nat} {D D' : Array Nat} {ch : Array Nat} (e : cut w H total D = some (D', ch)) :
     BitsLe D' D ∧ D'.size = D.size := by
   unfold cut at e
   split at e
@@ -89,9 +107,9 @@ theorem propagate2_shrink (p : Prob) :
       · rename_i D2 ch h2
         obtain ⟨hs2, hz2⟩ := cut_shrink h2
         split at e
+        · cases e; exact ⟨bitsLe_trans hs2 hs1, by rw [hz2, hz1]⟩
         · obtain ⟨hs3, hz3⟩ := ih _ _ _ e
           exact ⟨bitsLe_trans hs3 (bitsLe_trans hs2 hs1), by rw [hz3, hz2, hz1]⟩
-        · cases e; exact ⟨bitsLe_trans hs2 hs1, by rw [hz2, hz1]⟩
 
 theorem propagate2_sound {W H : Nat} {tw : Pos → Char} {L : List Nat} (hg : Good W H tw L)
     (p : Prob) (hw : p.w = W) (hh : p.h = H) (htot : L.length = p.total) :
@@ -119,7 +137,7 @@ theorem propagate2_sound {W H : Nat} {tw : Pos → Char} {L : List Nat} (hg : Go
       rw [e2]
       simp only
       split
-      · exact ih D2 _ hz2 hs2
       · exact ⟨D2, rfl, hs2⟩
+      · exact ih D2 _ hz2 hs2
 
 end Aoc.Y2026.Day09.Proofs

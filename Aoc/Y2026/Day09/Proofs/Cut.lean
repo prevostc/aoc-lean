@@ -84,24 +84,22 @@ theorem dirTo_spec {a b e : Nat} (h : dirTo W H a b = some e) : e < 4 ∧ nbr W 
   have hm := List.mem_of_find?_eq_some h
   exact ⟨List.mem_range.mp hm, by simpa using this⟩
 
-/-- `cutChains` keeps every working bit. -/
-theorem cutChains_sound (hg : Good W H tw L) (total : Nat) (htot : L.length = total) (a : Nat)
-    (D : Array Nat) (seen : Array Bool) (changed : Bool) (hN : D.size = W * H)
+/-- `cutEnd` keeps every working bit. -/
+theorem cutEnd_sound (hg : Good W H tw L) (total : Nat) (htot : L.length = total) (a : Nat)
+    (ha : a < W * H) (D : Array Nat) (seen : Array Bool) (changed : Array Nat) (hN : D.size = W * H)
     (hs : SubP W H (TB W tw) D) :
-    ∃ D' seen' ch, cutChains W H total (W * H) a D seen changed = some (D', seen', ch) ∧
+    ∃ D' seen' ch, cutEnd W H total (W * H) a D seen changed = some (D', seen', ch) ∧
       SubP W H (TB W tw) D' ∧ D'.size = W * H := by
-  rw [cutChains]
-  split
-  · rename_i ha
-    simp only
+  unfold cutEnd
+  · simp only
     split
-    · exact cutChains_sound hg total htot (a + 1) D seen changed hN hs
+    · exact ⟨_, _, _, rfl, hs, hN⟩
     · rename_i hcond
       simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, not_or, Decidable.not_not] at hcond
       obtain ⟨hda4, hfda⟩ := popcount1_dir_all _ (forced_lt _) hcond.2
       have pda := target_forced hs hg.comp ha hda4 hfda
       split
-      · exact cutChains_sound hg total htot (a + 1) D seen changed hN hs
+      · exact ⟨_, _, _, rfl, hs, hN⟩
       · rename_i c1 ec1
         obtain ⟨path, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ :=
           walk_sound hg.cons hg.comp hs a (W * H) a c1 (lowBit (forcedTab[D[a]! &&& 127]!)) 1
@@ -111,12 +109,12 @@ theorem cutChains_sound (hg : Good W H tw L) (total : Nat) (htot : L.length = to
         obtain ⟨b, pb, x, len, seen'⟩ := r
         simp only at h2 h3 h5 h6 h7 h8 h9 h10 ⊢
         split
-        · exact cutChains_sound hg total htot (a + 1) D _ changed hN hs
+        · exact ⟨_, _, _, rfl, hs, hN⟩
         · rename_i hc2
           simp only [Bool.or_eq_true, beq_iff_eq, not_or, decide_eq_true_eq, Nat.not_le] at hc2
           obtain ⟨⟨⟨hba, hbc1⟩, hpba⟩, hlen⟩ := hc2
           split
-          · exact cutChains_sound hg total htot (a + 1) D _ changed hN hs
+          · exact ⟨_, _, _, rfl, hs, hN⟩
           · rename_i e he
             obtain ⟨he4, hae⟩ := dirTo_spec he
             have hb := h4 b h2
@@ -157,9 +155,26 @@ theorem cutChains_sound (hg : Good W H tw L) (total : Nat) (htot : L.length = to
             obtain ⟨D2, ch2, hd2, hs2, hsz2⟩ :=
               drop_sound hg hs1 hb (xor1_lt he4) (points_trace pbb) hnbe
             rw [hd2]; simp only
-            exact cutChains_sound hg total htot (a + 1) D2 _ _ (by rw [hsz2, hsz1, hN]) hs2
-  · exact ⟨D, seen, changed, rfl, hs, hN⟩
-termination_by W * H - a
+            exact ⟨_, _, _, rfl, hs2, by rw [hsz2, hsz1, hN]⟩
+
+/-- `cutChains` keeps every working bit. -/
+theorem cutChains_sound (hg : Good W H tw L) (total : Nat) (htot : L.length = total) :
+    ∀ (as : List Nat) (D : Array Nat) (seen : Array Bool) (changed : Array Nat),
+      D.size = W * H → SubP W H (TB W tw) D →
+      ∃ D' seen' ch, cutChains W H total (W * H) as D seen changed = some (D', seen', ch) ∧
+        SubP W H (TB W tw) D' ∧ D'.size = W * H := by
+  intro as
+  induction as with
+  | nil => intro D seen changed hN hs; exact ⟨_, _, _, rfl, hs, hN⟩
+  | cons a as ih =>
+    intro D seen changed hN hs
+    simp only [cutChains]
+    split
+    · rename_i ha
+      obtain ⟨D1, seen1, ch1, e1, hs1, hN1⟩ := cutEnd_sound hg total htot a ha D seen changed hN hs
+      rw [e1]
+      exact ih D1 seen1 ch1 hN1 hs1
+    · exact ih D seen changed hN hs
 
 /-- `ringsOk` finds no ring smaller than the loop. -/
 theorem ringsOk_true (hg : Good W H tw L) (total : Nat) (htot : L.length = total) (s : Nat)
@@ -219,11 +234,11 @@ theorem cut_sound (hg : Good W H tw L) (total : Nat) (htot : L.length = total) (
     ∃ D' ch, cut W H total D = some (D', ch) ∧ SubP W H (TB W tw) D' ∧ D'.size = W * H := by
   unfold cut
   rw [hN]
-  obtain ⟨D', seen', ch, e, hs', hN'⟩ := cutChains_sound hg total htot 0 D
-    (Array.replicate (W * H) false) false hN hs
+  obtain ⟨D', seen', ch, e, hs', hN'⟩ := cutChains_sound hg total htot _ D
+    (Array.replicate (W * H) false) #[] hN hs
   rw [e]
   simp only
-  rw [hN', ringsOk_true hg total htot 0 D' seen' hs']
+  rw [hN', ringsOk_true hg total htot 0 D' seen' hs', Bool.or_true]
   exact ⟨D', ch, rfl, hs', hN'⟩
 
 end

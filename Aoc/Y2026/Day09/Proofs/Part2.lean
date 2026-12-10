@@ -20,7 +20,7 @@ theorem valid_complete (hg : Good W H tw L)
   have hsub : SubP W H (TB W tw) D := by
     intro i hi k _ hk; rw [hex i hi]; exact hk.2
   unfold valid
-  simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.mem_range]
+  simp only [allUpTo_eq, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.mem_range]
   rw [hw, hh]
   refine ⟨⟨hN, hsz⟩, fun i hi => ?_⟩
   have hdi := hdam.2 ⟨posOf W i, inside_posOf hi⟩
@@ -39,21 +39,25 @@ theorem valid_complete (hg : Good W H tw L)
     rw [ec] at hdi
     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, bne_iff_ne, ne_eq, Bool.or_eq_true,
       List.all_eq_true, List.mem_range]
-    refine ⟨⟨⟨⟨by rw [ed]; exact hp1, by rw [ed]; exact hlt⟩, ?_⟩, ?_⟩, fun d hd => ?_⟩
+    have hdir : ∀ d < 4, (sup W H D i d).testBit (lowBit D[i]!) = true := by
+      intro d hd
+      rw [ed, hlb, sup_testBit hd (by omega)]
+      have htb : TB W tw i s := by
+        unfold TB; rw [ec]; exact (allowed_shape hs).mpr rfl
+      exact supportedP_mono hsub hi hd (hg.cons i hi s (by omega) htb d hd)
+    refine ⟨⟨⟨⟨⟨⟨⟨by rw [ed]; exact hp1, by rw [ed]; exact hlt⟩, ?_⟩, ?_⟩, hdir 0 (by omega)⟩,
+      hdir 1 (by omega)⟩, hdir 2 (by omega)⟩, hdir 3 (by omega)⟩
     · rcases hdi with e | ⟨e, _⟩
       · rw [e]; exact shapeChar_ne_hash hs
       · rw [e]; decide
     · rcases hdi with e | ⟨e, _⟩
       · right; rw [e, ed, charMask_shape hs]
       · left; exact e
-    · rw [ed, hlb, sup_testBit hd (by omega)]
-      have htb : TB W tw i s := by
-        unfold TB; rw [ec]; exact (allowed_shape hs).mpr rfl
-      exact supportedP_mono hsub hi hd (hg.cons i hi s (by omega) htb d hd)
 
 end
 
 theorem single_bit_all : ∀ m < 128, ∀ s < 7, popcount m < 2 → m.testBit s = true → m = 1 <<< s := by
+  simp only [popcount_eq, lowBit_eq]
   decide
 
 theorem lt128_of_bits {a b : Nat} (h : ∀ k, a.testBit k = true → b.testBit k = true) (hb : b < 128) :
@@ -115,7 +119,7 @@ theorem nodup_subset_eq {l1 l2 : List Nat} (h1 : l1.Nodup) (h2 : l2.Nodup) (hs :
 
 theorem rc_eq (R : Array Nat) (i : Nat) : rc R i = shapeChar (lowBit R[i]!) := by
   unfold rc; split
-  · rename_i h; rw [h]; rfl
+  · rename_i h; rw [h, show lowBit 64 = 6 by simp only [lowBit_eq]; decide]; rfl
   · rfl
 
 theorem charMask_of_allowed {c : Char} {k : Nat} (h : Allowed c k) (hd : c ≠ '.') :
@@ -129,15 +133,15 @@ theorem dot_of_popcount {c : Char} (h : 2 ≤ popcount (charMask c)) : c = '.' :
   rcases char_cases c with e | ⟨s, hs, rfl⟩ | ⟨ht, hd⟩
   · exact e
   · rw [charMask_shape hs] at h
-    have : ∀ s < 6, popcount (1 <<< s) = 1 := by decide
+    have : ∀ s < 6, popcount (1 <<< s) = 1 := by simp only [popcount_eq, lowBit_eq]; decide
     rw [this s hs] at h; omega
   · rw [charMask_other ht hd] at h
-    have : popcount 64 = 1 := by decide
+    have : popcount 64 = 1 := by simp only [popcount_eq, lowBit_eq]; decide
     rw [this] at h; omega
 
 theorem popcount_mono {a b : Nat} (h : ∀ k, a.testBit k = true → b.testBit k = true) :
     popcount a ≤ popcount b := by
-  unfold popcount
+  rw [popcount_eq, popcount_eq]
   apply List.countP_mono_left
   intro k _ hk
   exact h k hk
@@ -181,12 +185,12 @@ theorem oneLoop_sound (hD : DirOK opp mv dirs code) {p : Prob} {W H : Nat} {tile
     refine ⟨[], List.nodup_nil, fun q => ?_, fun k hk => absurd hk (by simp)⟩
     simp only [List.not_mem_nil, iff_false]
     have hi := idxOf_lt q.2
-    have := List.find?_eq_none.mp hfind (idxOf W q) (List.mem_range.mpr (by rw [hR]; exact hi))
-    simp only [bne_iff_ne, ne_eq, Decidable.not_not] at this
-    unfold leafBoard rc; rw [if_pos q.2, if_pos this]; decide
+    have := findUpTo_none _ _ _ hfind (idxOf W q) (Nat.zero_le _) (by rw [hR]; exact hi)
+    have h64 : R[idxOf W q]! = 64 := by simpa using this
+    unfold leafBoard rc; rw [if_pos q.2, if_pos h64]; decide
   · rename_i s hfind
-    have hs := List.find?_some hfind
-    have hsm := List.mem_range.mp (List.mem_of_find?_eq_some hfind)
+    have hs := (findUpTo_some _ _ _ _ hfind).1
+    have hsm := (findUpTo_some _ _ _ _ hfind).2
     rw [hR] at hsm
     simp only [bne_iff_ne, ne_eq] at hs
     have htr : wc W (leafBoard W H R) s ∈ gtraces := by

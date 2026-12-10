@@ -8,9 +8,9 @@ open Aoc.Y2026.Day09
 set_option linter.deprecated false
 
 theorem popcount_charMask_all : ∀ s < 6, popcount (1 <<< s) = 1 ∧ lowBit (1 <<< s) = s ∧ 1 <<< s < 64 := by
-  decide
+  simp only [popcount_eq, lowBit_eq]; decide
 
-theorem popcount_cdirs_all : ∀ s < 6, popcount (dirBits s) = 2 ∧ dirBits s < 16 := by decide
+theorem popcount_cdirs_all : ∀ s < 6, popcount (dirBits s) = 2 ∧ dirBits s < 16 := by simp only [popcount_eq, lowBit_eq]; decide
 
 theorem shapeChar_ne_hash {s : Nat} (hs : s < 6) : shapeChar s ≠ '#' := by
   have : ∀ s < 6, shapeChar s ≠ '#' := by decide
@@ -74,8 +74,8 @@ theorem oneLoop_complete (hg : Good W H tw L)
   split
   · rfl
   · rename_i s hfind
-    have hs := List.find?_some hfind
-    have hsm := List.mem_range.mp (List.mem_of_find?_eq_some hfind)
+    have hs := (findUpTo_some _ _ _ _ hfind).1
+    have hsm := (findUpTo_some _ _ _ _ hfind).2
     rw [hN] at hsm
     simp only [bne_iff_ne, ne_eq] at hs
     rcases trace_or_hash hg hcpl hex hsm with ⟨h64, _⟩ | ⟨k, hk, ek, edk⟩

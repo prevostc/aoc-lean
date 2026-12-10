@@ -119,6 +119,7 @@ def potential (D : Array Nat) (st : Array Nat) : Nat :=
 
 theorem popcount_and_all : ∀ m < 128, ∀ s < 128,
     popcount (m &&& s) ≤ popcount m ∧ (m &&& s ≠ m → popcount (m &&& s) < popcount m) := by
+  simp only [popcount_eq, lowBit_eq]
   decide +kernel
 
 theorem and_eq_and127 {m s : Nat} (hm : m < 128) : m &&& s = m &&& (s &&& 127) := by

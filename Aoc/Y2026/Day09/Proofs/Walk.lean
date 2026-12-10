@@ -9,6 +9,7 @@ namespace Aoc.Y2026.Day09.Proofs
 open Aoc.Y2026.Day09
 
 set_option linter.deprecated false
+set_option maxRecDepth 20000
 
 theorem forcedFn_allB : ∀ m < 128, ∀ d < 4, ∀ s < 7,
     (!(forcedFn m).testBit d || !m.testBit s || (decide (s < 6) && (dirBits s).testBit d)) = true := by
@@ -41,12 +42,15 @@ theorem forced_lt (m : Nat) : forcedTab[m &&& 127]! < 16 := by
 theorem next_dir_all : ∀ f < 16, ∀ b < 4, popcount (f &&& (15 ^^^ (1 <<< b))) = 1 →
     lowBit (f &&& (15 ^^^ (1 <<< b))) < 4 ∧ f.testBit (lowBit (f &&& (15 ^^^ (1 <<< b)))) = true ∧
       lowBit (f &&& (15 ^^^ (1 <<< b))) ≠ b := by
+  simp only [popcount_eq, lowBit_eq]
   decide
 
 theorem popcount1_dir_all : ∀ f < 16, popcount f = 1 → lowBit f < 4 ∧ f.testBit (lowBit f) = true := by
+  simp only [popcount_eq, lowBit_eq]
   decide
 
 theorem popcount2_dir_all : ∀ f < 16, popcount f = 2 → lowBit f < 4 ∧ f.testBit (lowBit f) = true := by
+  simp only [popcount_eq, lowBit_eq]
   decide
 
 section

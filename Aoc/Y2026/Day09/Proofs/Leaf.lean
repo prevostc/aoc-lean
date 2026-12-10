@@ -22,7 +22,7 @@ theorem wc_leafBoard {W H : Nat} {R : Array Nat} {i : Nat} (hi : i < W * H) :
   unfold wc leafBoard
   rw [if_pos (ginside_iff.mpr (inside_posOf hi)), idxOf_posOf]
 
-theorem single_mask_all : ∀ m < 64, popcount m = 1 → lowBit m < 6 ∧ m = 1 <<< lowBit m := by decide
+theorem single_mask_all : ∀ m < 64, popcount m = 1 → lowBit m < 6 ∧ m = 1 <<< lowBit m := by simp only [popcount_eq, lowBit_eq]; decide
 
 theorem charMask_hash : charMask '#' = 64 := rfl
 
@@ -72,7 +72,7 @@ theorem valid_sound {p : Prob} {W H : Nat} {tile : Pos → Char} (hw : p.w = W) 
       GComplete W H (leafBoard W H R) ∧ ConsP W H (TB W (leafBoard W H R)) ∧
       GDamaged W H (leafBoard W H R) W H tile := by
   unfold valid at hv
-  simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.mem_range] at hv
+  simp only [allUpTo_eq, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.mem_range] at hv
   obtain ⟨⟨hR, _⟩, hall⟩ := hv
   rw [hw, hh] at hR hall
   have hcell : ∀ i < W * H, (R[i]! = 64 ∧ p.base[i]! = '#') ∨
@@ -87,8 +87,8 @@ theorem valid_sound {p : Prob} {W H : Nat} {tile : Pos → Char} (hw : p.w = W) 
     · rw [if_neg h64] at this
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
         bne_iff_ne, ne_eq, Bool.or_eq_true, List.all_eq_true, List.mem_range] at this
-      obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := this
-      exact Or.inr ⟨h64, h1, h2, h3, h4, h5⟩
+      obtain ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, s0⟩, s1⟩, s2⟩, s3⟩ := this
+      exact Or.inr ⟨h64, h1, h2, h3, h4, forall_lt4.mpr ⟨s0, s1, s2, s3⟩⟩
   have hexact : ∀ i < W * H, R[i]! = charMask (rc R i) := by
     intro i hi
     unfold rc
@@ -168,7 +168,7 @@ theorem valid_sound {p : Prob} {W H : Nat} {tile : Pos → Char} (hw : p.w = W) 
       · right; exact ⟨h, shapeChar_mem hl.1⟩
       · left
         rcases char_cases p.base[idxOf W q]! with e | ⟨s, hs, e⟩ | ⟨ht, hd⟩
-        · rw [e, charMask_dot] at h; rw [← h] at h1; exact absurd h1 (by decide)
+        · rw [e, charMask_dot] at h; rw [← h] at h1; exact absurd h1 (by simp only [popcount_eq, lowBit_eq]; decide)
         · rw [e, charMask_shape hs] at h
           rw [e]
           have : s = lowBit R[idxOf W q]! := by

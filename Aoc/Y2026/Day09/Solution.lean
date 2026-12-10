@@ -46,10 +46,19 @@ def forcedFn (m : Nat) : Nat :=
 
 def forcedTab : Array Nat := Array.ofFn (n := 128) fun k => forcedFn k.val
 
-def popcount (m : Nat) : Nat := (List.range 7).countP (m.testBit ·)
+def popcountL (m : Nat) : Nat := (List.range 7).countP (m.testBit ·)
 
-/-- The lowest bit of `m` (`m ≠ 0`). -/
-def lowBit (m : Nat) : Nat := ((List.range 7).find? (m.testBit ·)).getD 0
+def lowBitL (m : Nat) : Nat := ((List.range 7).find? (m.testBit ·)).getD 0
+
+@[irreducible] def popTab : Array Nat := #[0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4, 1, 2, 2, 3, 2, 3, 3, 4, 2, 3, 3, 4, 3, 4, 4, 5, 1, 2, 2, 3, 2, 3, 3, 4, 2, 3, 3, 4, 3, 4, 4, 5, 2, 3, 3, 4, 3, 4, 4, 5, 3, 4, 4, 5, 4, 5, 5, 6, 1, 2, 2, 3, 2, 3, 3, 4, 2, 3, 3, 4, 3, 4, 4, 5, 2, 3, 3, 4, 3, 4, 4, 5, 3, 4, 4, 5, 4, 5, 5, 6, 2, 3, 3, 4, 3, 4, 4, 5, 3, 4, 4, 5, 4, 5, 5, 6, 3, 4, 4, 5, 4, 5, 5, 6, 4, 5, 5, 6, 5, 6, 6, 7]
+
+@[irreducible] def lowTab : Array Nat := #[0, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0, 4, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0, 5, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0, 4, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0, 6, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0, 4, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0, 5, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0, 4, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0]
+
+/-- The number of bits 0–6 of `m`. -/
+@[inline] def popcount (m : Nat) : Nat := popTab[m &&& 127]!
+
+/-- The lowest of the bits 0–6 of `m` (0 if none). -/
+@[inline] def lowBit (m : Nat) : Nat := lowTab[m &&& 127]!
 
 /-! ## The board -/
 
@@ -139,16 +148,27 @@ def search (prop : Array Nat → Nat → Option (Array Nat)) (leaf : Array Nat �
       (List.range 6).findSome? fun s =>
         if m.testBit s then (prop (D.set! i (1 <<< s)) i).bind (search prop leaf fuel) else none
 
+/-- `f i` for every `i < n`, without building a list. -/
+def allUpTo (f : Nat → Bool) : Nat → Bool
+  | 0 => true
+  | n + 1 => f n && allUpTo f n
+
+/-- The first `i < n` with `f i`, without building a list. -/
+def findUpTo (f : Nat → Bool) (n : Nat) (i : Nat) : Option Nat :=
+  if i < n then (if f i then some i else findUpTo f n (i + 1)) else none
+termination_by n - i
+
 /-- Every tile is a single trace or an obstruction, agrees with the input and with its neighbours. -/
 def valid (p : Prob) (D : Array Nat) : Bool :=
   D.size == p.w * p.h && p.base.size == p.w * p.h &&
-  (List.range (p.w * p.h)).all fun i =>
+  allUpTo (fun i =>
     let m := D[i]!
     let c := p.base[i]!
     if m == 64 then c == '#'
     else
       popcount m == 1 && m < 64 && c != '#' && (c == '.' || charMask c == m) &&
-      (List.range 4).all fun d => (sup p.w p.h D i d).testBit (lowBit m)
+      (sup p.w p.h D i 0).testBit (lowBit m) && (sup p.w p.h D i 1).testBit (lowBit m) &&
+      (sup p.w p.h D i 2).testBit (lowBit m) && (sup p.w p.h D i 3).testBit (lowBit m)) (p.w * p.h)
 
 def propagateAt (p : Prob) (D : Array Nat) (i : Nat) : Option (Array Nat) :=
   propagate p.w p.h true (40 * D.size + 8) D (pushNbrs p.w p.h i #[i])
@@ -186,33 +206,48 @@ def drop (D : Array Nat) (c dc : Nat) : Option (Array Nat × Bool) :=
   else if m' &&& 63 == 0 then none
   else some (D.set! c m', true)
 
-/-- Cuts the chains of forced connections, from their ends `a` on: if the other end `b` is next to
-`a`, they must not connect, unless the loop would have all the traces. -/
-def cutChains (w h total n : Nat) (a : Nat) (D : Array Nat) (seen : Array Bool) (changed : Bool) :
-    Option (Array Nat × Array Bool × Bool) :=
-  if a < n then
-    let fa := forcedTab[D[a]! &&& 127]!
-    if seen[a]! || popcount fa != 1 then cutChains w h total n (a + 1) D seen changed else
-    let da := lowBit fa
-    match nbr w h a da with
-    | none => cutChains w h total n (a + 1) D seen changed
-    | some c1 =>
-      let (b, pb, _, len, seen) := walk w h D a n a c1 da 1 (seen.set! a true)
-      let seen := seen.set! b true
-      if b == a || b == c1 || pb == a || total ≤ len + 1 then
-        cutChains w h total n (a + 1) D seen changed
-      else
-        match dirTo w h a b with
-        | none => cutChains w h total n (a + 1) D seen changed
-        | some e =>
-          match drop D a e with
+/-- Cuts the chain of forced connections ending at `a`: if its other end `b` is next to `a`, they
+must not connect, unless the loop would have all the traces. -/
+def cutEnd (w h total n : Nat) (a : Nat) (D : Array Nat) (seen : Array Bool) (changed : Array Nat) :
+    Option (Array Nat × Array Bool × Array Nat) :=
+  let fa := forcedTab[D[a]! &&& 127]!
+  if seen[a]! || popcount fa != 1 then some (D, seen, changed) else
+  let da := lowBit fa
+  match nbr w h a da with
+  | none => some (D, seen, changed)
+  | some c1 =>
+    let (b, pb, _, len, seen) := walk w h D a n a c1 da 1 (seen.set! a true)
+    let seen := seen.set! b true
+    if b == a || b == c1 || pb == a || total ≤ len + 1 then some (D, seen, changed)
+    else
+      match dirTo w h a b with
+      | none => some (D, seen, changed)
+      | some e =>
+        match drop D a e with
+        | none => none
+        | some (D, ch1) =>
+          match drop D b (e ^^^ 1) with
           | none => none
-          | some (D, ch1) =>
-            match drop D b (e ^^^ 1) with
-            | none => none
-            | some (D, ch2) => cutChains w h total n (a + 1) D seen (changed || ch1 || ch2)
-  else some (D, seen, changed)
-termination_by n - a
+          | some (D, ch2) =>
+            let changed := if ch1 then changed.push a else changed
+            let changed := if ch2 then changed.push b else changed
+            some (D, seen, changed)
+
+/-- `cutEnd` on the tiles of a list (the ends of chains are among the tiles with several options). -/
+def cutChains (w h total n : Nat) : List Nat → Array Nat → Array Bool → Array Nat →
+    Option (Array Nat × Array Bool × Array Nat)
+  | [], D, seen, changed => some (D, seen, changed)
+  | a :: as, D, seen, changed =>
+    if a < n then
+      match cutEnd w h total n a D seen changed with
+      | none => none
+      | some (D, seen, changed) => cutChains w h total n as D seen changed
+    else cutChains w h total n as D seen changed
+
+/-- The tiles below `i` with several options. -/
+def undecided (D : Array Nat) : Nat → List Nat → List Nat
+  | 0, acc => acc
+  | i + 1, acc => undecided D i (if popcount D[i]! ≥ 2 then i :: acc else acc)
 
 /-- `false` if some ring of forced connections, from a tile `s` on, misses some traces. -/
 def ringsOk (w h total n : Nat) (s : Nat) (D : Array Nat) (seen : Array Bool) : Bool :=
@@ -230,11 +265,12 @@ def ringsOk (w h total n : Nat) (s : Nat) (D : Array Nat) (seen : Array Bool) : 
 termination_by n - s
 
 /-- The single loop rule: cuts the chains, then checks the rings; says whether a tile changed. -/
-def cut (w h total : Nat) (D : Array Nat) : Option (Array Nat × Bool) :=
-  match cutChains w h total D.size 0 D (Array.replicate D.size false) false with
+def cut (w h total : Nat) (D : Array Nat) : Option (Array Nat × Array Nat) :=
+  match cutChains w h total D.size (undecided D D.size []) D (Array.replicate D.size false) #[] with
   | none => none
   | some (D, seen, changed) =>
-    if ringsOk w h total D.size 0 D seen then some (D, changed) else none
+    -- rings only once nothing changes any more
+    if !changed.isEmpty || ringsOk w h total D.size 0 D seen then some (D, changed) else none
 
 /-- Propagation, then the single loop rule, until nothing changes. -/
 def propagate2 (p : Prob) : Nat → Array Nat → Array Nat → Option (Array Nat)
@@ -246,7 +282,8 @@ def propagate2 (p : Prob) : Nat → Array Nat → Array Nat → Option (Array Na
       match cut p.w p.h p.total D with
       | none => none
       | some (D, changed) =>
-        if changed then propagate2 p fuel D (Array.range D.size) else some D
+        if changed.isEmpty then some D
+        else propagate2 p fuel D (changed.foldl (fun st c => pushNbrs p.w p.h c (st.push c)) #[])
 
 /-- Follows the traces from `cur` (entered through direction `arr`) back to `start`, collecting
 the cells gone through: `none` if stuck, back on a cell already seen, or out of fuel. -/
@@ -267,7 +304,7 @@ def loopCells (w h : Nat) (D : Array Nat) (start : Nat) :
 /-- The traces form a single loop: following them from the first one, we come back to it after
 going through all of them, each once. -/
 def oneLoop (p : Prob) (D : Array Nat) : Bool :=
-  match (List.range D.size).find? (fun i => D[i]! != 64) with
+  match findUpTo (fun i => D[i]! != 64) D.size 0 with
   | none => true
   | some s =>
     let d0 := lowBit forcedTab[D[s]! &&& 127]!
@@ -284,9 +321,14 @@ def oneLoop (p : Prob) (D : Array Nat) : Bool :=
 def baseTime : Char → Nat
   | '|' => 2 | '-' => 3 | 'F' => 5 | '7' => 7 | 'L' => 11 | 'J' => 13 | _ => 0
 
+/-- `acc + f (n - 1) + … + f 0`, without building a list. -/
+def sumUpTo (f : Nat → Int) : Nat → Int → Int
+  | 0, acc => acc
+  | n + 1, acc => sumUpTo f n (acc + f n)
+
 def time (p : Prob) (tile : Nat → Char) : Int :=
-  (List.range (p.w * p.h)).foldl (fun acc i =>
-    acc + (baseTime (tile i) : Int) * (1 + (i / p.w : Nat) + 1000 * (i % p.w : Nat))) 0
+  sumUpTo (fun y => sumUpTo (fun x =>
+    (baseTime (tile (y * p.w + x)) : Int) * (1 + y + 1000 * x)) p.w 0) p.h 0
 
 /-- Part 1: propagation, then the time of the tiles left with a single option. -/
 def part1 (input : String) : Int :=

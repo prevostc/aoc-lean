@@ -5,6 +5,70 @@ import Aoc.Y2026.Day09.Solution
 namespace Aoc.Y2026.Day09.Proofs
 open Aoc.Y2026.Day09
 
+theorem range7 : List.range 7 = [0, 1, 2, 3, 4, 5, 6] := rfl
+
+theorem testBit_and127' {m t : Nat} (ht : t < 7) : (m &&& 127).testBit t = m.testBit t := by
+  rw [Nat.testBit_and]
+  have : (127 : Nat).testBit t = true := by
+    have : ∀ t < 7, (127 : Nat).testBit t = true := by decide
+    exact this t ht
+  simp [this]
+
+theorem popTab_all : ∀ k < 128, popTab[k]! = popcountL k := by decide +kernel
+
+theorem lowTab_all : ∀ k < 128, lowTab[k]! = lowBitL k := by decide +kernel
+
+theorem popcount_eq (m : Nat) : popcount m = (List.range 7).countP (m.testBit ·) := by
+  have hm : m &&& 127 < 128 := Nat.lt_of_le_of_lt Nat.and_le_right (by decide)
+  simp only [popcount, popTab_all _ hm, popcountL]
+  rw [range7]
+  simp only [List.countP_cons, List.countP_nil, testBit_and127' (by decide : 0 < 7),
+    testBit_and127' (by decide : 1 < 7), testBit_and127' (by decide : 2 < 7),
+    testBit_and127' (by decide : 3 < 7), testBit_and127' (by decide : 4 < 7),
+    testBit_and127' (by decide : 5 < 7), testBit_and127' (by decide : 6 < 7)]
+
+theorem lowBit_eq (m : Nat) : lowBit m = ((List.range 7).find? (m.testBit ·)).getD 0 := by
+  have hm : m &&& 127 < 128 := Nat.lt_of_le_of_lt Nat.and_le_right (by decide)
+  simp only [lowBit, lowTab_all _ hm, lowBitL]
+  rw [range7]
+  simp only [List.find?_cons, List.find?_nil, testBit_and127' (by decide : 0 < 7),
+    testBit_and127' (by decide : 1 < 7), testBit_and127' (by decide : 2 < 7),
+    testBit_and127' (by decide : 3 < 7), testBit_and127' (by decide : 4 < 7),
+    testBit_and127' (by decide : 5 < 7), testBit_and127' (by decide : 6 < 7)]
+
+theorem allUpTo_eq (f : Nat → Bool) : ∀ n, allUpTo f n = (List.range n).all f := by
+  intro n
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    simp only [allUpTo, ih, List.range_succ, List.all_append, List.all_cons, List.all_nil,
+      Bool.and_true]
+    exact Bool.and_comm _ _
+
+theorem findUpTo_some (f : Nat → Bool) (n i s : Nat) (h : findUpTo f n i = some s) :
+    f s = true ∧ s < n := by
+  rw [findUpTo] at h
+  split at h
+  · split at h
+    · cases h; exact ⟨by assumption, by assumption⟩
+    · exact findUpTo_some f n (i + 1) s h
+  · simp at h
+termination_by n - i
+
+theorem findUpTo_none (f : Nat → Bool) (n i : Nat) (h : findUpTo f n i = none) :
+    ∀ x, i ≤ x → x < n → f x = false := by
+  rw [findUpTo] at h
+  split at h
+  · split at h
+    · simp at h
+    · rename_i hi hf
+      intro x hx hxn
+      rcases Nat.lt_or_eq_of_le hx with hx | rfl
+      · exact findUpTo_none f n (i + 1) h x hx hxn
+      · simpa using hf
+  · intro x hx hxn; omega
+termination_by n - i
+
 theorem suppFn_testBit_all : ∀ d < 4, ∀ m < 128, ∀ s < 7,
     (suppFn d m).testBit s = (List.range 7).any (fun t => m.testBit t && compat s d t) := by
   decide

@@ -42,7 +42,7 @@ theorem part2_empty (input : String) (W : Nat) (tile : Pos → Char) (hp : GPars
   unfold part2
   simp only
   split
-  · unfold time; rw [hh]; simp
+  · unfold time; rw [hh]; simp [sumUpTo]
   · rfl
 
 variable (code : Dir → Nat)

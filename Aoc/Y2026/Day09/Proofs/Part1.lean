@@ -25,23 +25,23 @@ theorem mem_decode {c0 c : Char} {m : Nat} :
   · rintro ⟨k, hk, hb, e⟩; exact ⟨k, ⟨hk, hb⟩, e⟩
 
 theorem length_decode (c0 : Char) (m : Nat) : (decode c0 m).length = popcount m := by
-  simp [decode, popcount, List.countP_eq_length_filter]
+  simp [decode, popcount_eq, List.countP_eq_length_filter]
 
 theorem decode_single {c0 : Char} {m : Nat} (h : popcount m = 1) :
     decode c0 m = [bitChar c0 (lowBit m)] := by
   have hl : ((List.range 7).filter (m.testBit ·)).length = 1 := by
-    rw [← h]; simp [popcount, List.countP_eq_length_filter]
+    rw [← h]; simp [popcount_eq, List.countP_eq_length_filter]
   obtain ⟨x, hx⟩ := List.length_eq_one_iff.mp hl
   have hlow : lowBit m = x := by
-    simp only [lowBit, ← List.head?_filter, hx, List.head?_cons, Option.getD_some]
+    simp only [lowBit_eq, ← List.head?_filter, hx, List.head?_cons, Option.getD_some]
   simp only [decode, hx, List.map_cons, List.map_nil, hlow]
 
 theorem lowBit_spec {m : Nat} (h : popcount m = 1) : lowBit m < 7 ∧ m.testBit (lowBit m) = true := by
   have hl : ((List.range 7).filter (m.testBit ·)).length = 1 := by
-    rw [← h]; simp [popcount, List.countP_eq_length_filter]
+    rw [← h]; simp [popcount_eq, List.countP_eq_length_filter]
   obtain ⟨x, hx⟩ := List.length_eq_one_iff.mp hl
   have hlow : lowBit m = x := by
-    simp only [lowBit, ← List.head?_filter, hx, List.head?_cons, Option.getD_some]
+    simp only [lowBit_eq, ← List.head?_filter, hx, List.head?_cons, Option.getD_some]
   have hmem : x ∈ (List.range 7).filter (m.testBit ·) := by rw [hx]; simp
   simp only [List.mem_filter, List.mem_range] at hmem
   rw [hlow]; exact hmem
@@ -74,16 +74,48 @@ theorem gbaseTime_other {c : Char} (hc : c ∉ gtraces) : gbaseTime c = 0 := by
 theorem baseTime_shapeChar6 : baseTime (shapeChar 6) = 0 := rfl
 
 /-- The part of `time` that `gprintTime` is about. -/
+theorem sumUpTo_eq (f : Nat → Int) : ∀ n acc, sumUpTo f n acc = acc + ((List.range n).map f).sum := by
+  intro n
+  induction n with
+  | zero => intro acc; simp [sumUpTo]
+  | succ n ih =>
+    intro acc
+    simp only [sumUpTo, ih, List.range_succ, List.map_append, List.sum_append, List.map_cons,
+      List.map_nil, List.sum_cons, List.sum_nil]
+    omega
+
+theorem sum_flatMap_int {α : Type} (l : List α) (g : α → List Int) :
+    (l.flatMap g).sum = (l.map fun a => (g a).sum).sum := by
+  induction l with
+  | nil => simp
+  | cons a l ih => simp [List.flatMap_cons, List.sum_append, ih]
+
 theorem time_eq (p : Prob) (f : Nat → Char) (W H : Nat) (hw : p.w = W) (hh : p.h = H)
     (tile : Pos → Char) (e : ∀ i < W * H, baseTime (f i) = gbaseTime (tile (posOf W i))) :
     time p f = gprintTime W H tile := by
-  unfold time gprintTime
-  rw [hw, hh, gcells_eq, foldl_add_eq_sum, List.map_map, Int.zero_add]
+  unfold time gprintTime gcells
+  rw [hw, hh]
+  simp only [sumUpTo_eq, Int.zero_add]
+  rw [List.map_flatMap, sum_flatMap_int]
   congr 1
   apply List.map_congr_left
-  intro i hi
-  have hi : i < W * H := List.mem_range.mp hi
-  simp only [Function.comp, gpositionFactor, posOf, e i hi]
+  intro y hy
+  have hy : y < H := List.mem_range.mp hy
+  rw [List.map_map]
+  congr 1
+  apply List.map_congr_left
+  intro x hx
+  have hx : x < W := List.mem_range.mp hx
+  have hi : y * W + x < W * H := by
+    calc y * W + x < y * W + W := by omega
+      _ = (y + 1) * W := by rw [Nat.succ_mul]
+      _ ≤ H * W := Nat.mul_le_mul_right _ (by omega)
+      _ = W * H := Nat.mul_comm _ _
+  have hpos : posOf W (y * W + x) = ⟨(x : Int), (y : Int)⟩ := by
+    simp only [posOf]
+    rw [Nat.mul_comm, Nat.mul_add_mod, Nat.mod_eq_of_lt hx, Nat.mul_add_div (by omega),
+      Nat.div_eq_of_lt hx, Nat.add_zero]
+  simp only [Function.comp, gpositionFactor, e _ hi, hpos]
 
 /-- A tile can't connect off the board or to an obstruction. -/
 theorem compat_six {k d : Nat} : compat k d 6 = true ↔ (dirBits k).testBit d = false := by
@@ -115,7 +147,7 @@ theorem part1_empty {Dir : Type} (opp : Dir → Dir) (mv : Pos → Dir → Pos) 
   split
   · rfl
   · unfold time gprintTime gcells
-    rw [hh]; simp
+    rw [hh]; simp [sumUpTo]
 
 theorem sum_le_mul (l : List Nat) (c : Nat) (h : ∀ x ∈ l, x ≤ c) : l.sum ≤ l.length * c := by
   induction l with
@@ -160,7 +192,7 @@ theorem part1_main {Dir : Type} (opp : Dir → Dir) (mv : Pos → Dir → Pos) (
           x ≤ 7 := by
         intro x hx
         obtain ⟨i, _, rfl⟩ := List.mem_map.mp hx
-        unfold popcount
+        rw [popcount_eq]
         exact Nat.le_trans (List.countP_le_length) (by simp)
       have := sum_le_mul _ 7 hle
       simp only [List.length_map, List.length_range] at this

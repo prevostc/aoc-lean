@@ -11,7 +11,7 @@ open Aoc.Y2026.Day09
 set_option linter.deprecated false
 
 theorem popcount_le7 (m : Nat) : popcount m ≤ 7 := by
-  unfold popcount; exact Nat.le_trans List.countP_le_length (by simp)
+  rw [popcount_eq]; exact Nat.le_trans List.countP_le_length (by simp)
 
 theorem pickGo_some (D : Array Nat) (i : Nat) (best : Option Nat) (bc : Nat) (j : Nat)
     (hb : ∀ j', best = some j' → j' < D.size ∧ 2 ≤ popcount D[j']!)
