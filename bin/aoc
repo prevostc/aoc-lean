@@ -584,6 +584,7 @@ case $cmd in
   submit|s)       cmd_submit "$@" ;;
   open|o)         cmd_open "$@" ;;
   list|ls|l)      cmd_list "$@" ;;
+  post)           python3 -I scripts/post.py "$@" ;;
   help|-h|--help) usage ;;
   *)              die "unknown command: $cmd (see 'aoc help')" ;;
 esac
